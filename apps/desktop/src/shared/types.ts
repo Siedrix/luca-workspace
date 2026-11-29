@@ -47,10 +47,6 @@ export type SessionPhase = 'planning' | 'building' | 'moved'
 export interface Session {
   id: string
   title: string
-  /** Name of the repo folder in the work folder. */
-  repo: string
-  /** Absolute path of the repo the session belongs to. */
-  repoPath: string
   phase: SessionPhase
   /** `session/<id8>` on create; renamed after a move to a branch. */
   branch: string
@@ -67,8 +63,8 @@ export interface Session {
   updatedAt: string
 }
 
+/** Sessions run on the whole work folder, so creating one only needs an optional title. */
 export interface CreateSessionInput {
-  repoPath: string
   title?: string
 }
 

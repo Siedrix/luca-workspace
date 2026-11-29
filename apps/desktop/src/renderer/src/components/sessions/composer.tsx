@@ -7,7 +7,7 @@ interface ComposerProps {
   placeholder: string
   onSend: (text: string) => Promise<void> | void
   disabled?: boolean
-  /** Extra controls on the left of the bottom row, e.g. a repo picker. */
+  /** Extra controls on the left of the bottom row, e.g. a picker. */
   footer?: React.ReactNode
   autoFocus?: boolean
   className?: string

@@ -1,5 +1,6 @@
 import { Archive, ArchiveRestore, Loader2, Plus } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type { Session } from '../../../../shared/types'
 import { PhaseDot } from './phase'
@@ -120,7 +121,9 @@ function SidebarItem({
         <PhaseDot phase={session.phase} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm">{session.title}</span>
-          <span className="block truncate text-xs text-muted-foreground">{session.repo}</span>
+          <span className="block truncate text-xs text-muted-foreground" title={session.createdAt}>
+            {relativeTime(session.createdAt)}
+          </span>
         </span>
       </button>
       <button

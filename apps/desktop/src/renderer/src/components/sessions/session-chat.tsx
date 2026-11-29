@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { GitBranch, Info } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { useSessionChat } from '@/hooks/use-session-chat'
 import type { Session } from '../../../../shared/types'
 import { Composer } from './composer'
@@ -19,12 +19,6 @@ export function SessionChat({ session }: { session: Session }): React.JSX.Elemen
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b px-6">
         <h1 className="min-w-0 truncate text-sm font-medium">{session.title}</h1>
-        <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-muted-foreground">
-          {session.repo}
-          <span aria-hidden>·</span>
-          <GitBranch className="size-3" />
-          <span className="font-mono">{session.branch}</span>
-        </span>
         <div className="ml-auto">
           <PhaseBadge phase={session.phase} />
         </div>
@@ -34,7 +28,7 @@ export function SessionChat({ session }: { session: Session }): React.JSX.Elemen
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8">
           {messages.length === 0 && (
             <p className="text-center text-sm text-muted-foreground">
-              Describe what you want to change in {session.repo}.
+              Describe what you want to plan.
             </p>
           )}
           {messages.map((m) =>

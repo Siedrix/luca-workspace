@@ -1,6 +1,5 @@
 import { randomUUID } from 'crypto'
 import { readWorkspaceDb, updateWorkspaceDb } from './db'
-import { scanWorkspace } from './workspace'
 import type { CreateSessionInput, Session, SessionPhase, SessionPhaseStep } from '../shared/types'
 
 /** Prefix on the error thrown when a phase step loses a race. The renderer re-reads on it. */
@@ -37,20 +36,12 @@ export async function listSessions(root: string): Promise<Session[]> {
 }
 
 export async function createSession(root: string, input: CreateSessionInput): Promise<Session> {
-  if (typeof input?.repoPath !== 'string') throw new Error('Choose a repository.')
-  // Only repos found in the work folder can own a session.
-  const { repos } = await scanWorkspace(root)
-  const repo = repos.find((r) => r.path === input.repoPath)
-  if (!repo) throw new Error('That repository is not in the work folder.')
-
   const id = randomUUID()
   const now = new Date().toISOString()
-  const title = typeof input.title === 'string' ? input.title.trim() : ''
+  const title = typeof input?.title === 'string' ? input.title.trim() : ''
   const session: Session = {
     id,
     title: title || 'Untitled session',
-    repo: repo.name,
-    repoPath: repo.path,
     phase: 'planning',
     branch: `session/${id.slice(0, 8)}`,
     worktree: null,
