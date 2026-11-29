@@ -241,6 +241,8 @@ export async function sendPlannerMessage(
   // Plan files this turn wrote, by tool call id, confirmed once the tool succeeds.
   const pendingWrites = new Map<string, string>()
   const written: string[] = []
+  // Blocks already sent to the renderer this turn.
+  const seen = new Set<string>()
   let resultError: string | null = null
   let gotResult = false
   let stderr = ''
@@ -252,17 +254,25 @@ export async function sendPlannerMessage(
       session.plannerStartedAt = new Date().toISOString()
       await patchSession(root, sessionId, () => ({ plannerStartedAt: session.plannerStartedAt }))
     } else if (type === 'assistant') {
-      const content = (event.message as { content?: unknown[] })?.content ?? []
-      for (const block of content as Record<string, unknown>[]) {
+      const message = (event.message ?? {}) as { id?: string; content?: unknown[] }
+      for (const block of (message.content ?? []) as Record<string, unknown>[]) {
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
-          emit({ sessionId, kind: 'text', text: block.text.trim() })
+          const text = block.text.trim()
+          // Stable id, so a block that arrives twice is shown once.
+          const id = `${message.id ?? 'msg'}:${text}`
+          if (seen.has(id)) continue
+          seen.add(id)
+          emit({ sessionId, kind: 'text', id, text })
         } else if (block.type === 'tool_use') {
+          const id = String(block.id)
+          if (seen.has(id)) continue
+          seen.add(id)
           const input = (block.input ?? {}) as Record<string, unknown>
           const name = String(block.name)
           emit({ sessionId, kind: 'activity', text: describeTool(root, name, input) })
           // Every shell command stays in the chat so the user can review what ran.
           if (name === 'Bash' && typeof input.command === 'string') {
-            emit({ sessionId, kind: 'command', text: input.command })
+            emit({ sessionId, kind: 'command', id, text: input.command })
           }
           if (
             ['Write', 'Edit', 'MultiEdit'].includes(name) &&

@@ -82,10 +82,11 @@ export interface SessionPhaseStep {
 
 /** Streamed from the planner's Claude Code process to the renderer, tagged with its session. */
 export type PlannerEvent =
-  | { sessionId: string; kind: 'text'; text: string }
+  /** `id` is stable per block, so the chat can skip a block it already has. */
+  | { sessionId: string; kind: 'text'; id: string; text: string }
   | { sessionId: string; kind: 'activity'; text: string }
   /** A shell command the planner ran; kept in the chat for review. */
-  | { sessionId: string; kind: 'command'; text: string }
+  | { sessionId: string; kind: 'command'; id: string; text: string }
   | {
       sessionId: string
       kind: 'done'

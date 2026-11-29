@@ -27,13 +27,16 @@ export function readChat(sessionId: string): ChatMessage[] {
   }
 }
 
+/** Adds a message. A message whose `id` is already stored is skipped, so repeats never show twice. */
 export function appendChat(
   sessionId: string,
-  message: Omit<ChatMessage, 'id' | 'createdAt'>
+  message: Omit<ChatMessage, 'id' | 'createdAt'> & { id?: string }
 ): void {
+  const current = readChat(sessionId)
+  if (message.id && current.some((m) => m.id === message.id)) return
   const next = [
-    ...readChat(sessionId),
-    { ...message, id: crypto.randomUUID(), createdAt: new Date().toISOString() }
+    ...current,
+    { ...message, id: message.id ?? crypto.randomUUID(), createdAt: new Date().toISOString() }
   ]
   try {
     localStorage.setItem(key(sessionId), JSON.stringify(next))
@@ -75,11 +78,14 @@ function setLive(sessionId: string, patch: Partial<Live>): void {
 function ensureSubscribed(): void {
   if (subscribed) return
   subscribed = true
-  window.api.onPlannerEvent((event) => {
+  // A hot reload re-runs this module; drop the previous copy's listener so events aren't handled twice.
+  const holder = window as unknown as { __plannerUnsubscribe?: () => void }
+  holder.__plannerUnsubscribe?.()
+  holder.__plannerUnsubscribe = window.api.onPlannerEvent((event) => {
     if (event.kind === 'text') {
-      appendChat(event.sessionId, { role: 'assistant', text: event.text })
+      appendChat(event.sessionId, { id: event.id, role: 'assistant', text: event.text })
     } else if (event.kind === 'command') {
-      appendChat(event.sessionId, { role: 'command', text: event.text })
+      appendChat(event.sessionId, { id: event.id, role: 'command', text: event.text })
     } else if (event.kind === 'activity') {
       setLive(event.sessionId, { running: true, activity: event.text })
     } else {
