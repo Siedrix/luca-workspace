@@ -9,7 +9,7 @@ export const SESSION_BRANCH = /^session\/[0-9a-f]{8}$/
 
 interface StepRule {
   /** Fields the session must already have, or that the step must supply. */
-  requires: ('planPath' | 'builderSessionId')[]
+  requires: ('planPath' | 'builderSessionId' | 'worktree' | 'repo')[]
   /** Fields the step clears. */
   clears: 'worktree'[]
 }
@@ -19,7 +19,12 @@ interface StepRule {
  * `planning`.
  */
 const STEPS: Partial<Record<`${SessionPhase}>${SessionPhase}`, StepRule>> = {
-  'planning>building': { requires: ['planPath', 'builderSessionId'], clears: [] },
+  // `worktree` and `repo` only come from `startBuild` in the main process, so the renderer can't
+  // step a session into building on its own.
+  'planning>building': {
+    requires: ['planPath', 'builderSessionId', 'worktree', 'repo'],
+    clears: []
+  },
   'planning>moved': { requires: ['planPath', 'builderSessionId'], clears: ['worktree'] },
   'building>moved': { requires: [], clears: ['worktree'] }
 }
@@ -45,6 +50,7 @@ export async function createSession(root: string, input: CreateSessionInput): Pr
     phase: 'planning',
     branch: `session/${id.slice(0, 8)}`,
     worktree: null,
+    repo: null,
     planPath: null,
     plannerStartedAt: null,
     builderSessionId: null,
@@ -64,7 +70,12 @@ export async function createSession(root: string, input: CreateSessionInput): Pr
  * Conditional phase write. The check and the write run inside one queued read-modify-write,
  * so of two concurrent calls with the same `from`, exactly one succeeds.
  */
-export async function stepSessionPhase(root: string, step: SessionPhaseStep): Promise<Session> {
+export async function stepSessionPhase(
+  root: string,
+  step: SessionPhaseStep,
+  /** Main-process-only fields written in the same step, e.g. the worktree from `startBuild`. */
+  internal: Partial<Pick<Session, 'worktree' | 'repo' | 'branch'>> = {}
+): Promise<Session> {
   const { id, from, to } = step ?? ({} as SessionPhaseStep)
   if (typeof id !== 'string' || !isPhase(from) || !isPhase(to)) {
     throw new Error('Invalid phase step.')
@@ -83,7 +94,13 @@ export async function stepSessionPhase(root: string, step: SessionPhaseStep): Pr
     }
 
     const now = new Date().toISOString()
-    const next: Session = { ...current, phase: to, phaseChangedAt: now, updatedAt: now }
+    const next: Session = {
+      ...current,
+      ...internal,
+      phase: to,
+      phaseChangedAt: now,
+      updatedAt: now
+    }
     if (typeof step.builderSessionId === 'string' && step.builderSessionId) {
       next.builderSessionId = step.builderSessionId
     }
@@ -128,7 +145,9 @@ export async function getSession(root: string, id: string): Promise<Session | nu
 export async function patchSession(
   root: string,
   id: string,
-  fn: (current: Session) => Partial<Pick<Session, 'title' | 'planPath' | 'plannerStartedAt'>>
+  fn: (
+    current: Session
+  ) => Partial<Pick<Session, 'title' | 'planPath' | 'plannerStartedAt' | 'builderStartedAt'>>
 ): Promise<Session> {
   let result: Session | undefined
   await updateWorkspaceDb(root, (db) => {

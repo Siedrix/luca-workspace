@@ -13,11 +13,14 @@ import { headingOf } from '@/lib/plan'
 export function PlanPanel({
   sessionId,
   path,
-  onClose
+  onClose,
+  top
 }: {
   sessionId: string
   path: string
   onClose: () => void
+  /** Pinned at the top of the column, above the plan, e.g. the build card. */
+  top?: React.ReactNode
 }): React.JSX.Element {
   const { plan, loading } = usePlan(sessionId, path)
   const [error, setError] = useState<string | null>(null)
@@ -26,6 +29,7 @@ export function PlanPanel({
 
   return (
     <aside className="flex w-[46%] min-w-80 shrink-0 flex-col border-l bg-card">
+      {top && <div className="shrink-0 border-b p-4">{top}</div>}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
         <FileText className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">

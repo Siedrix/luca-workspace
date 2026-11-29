@@ -52,6 +52,11 @@ export interface Session {
   branch: string
   /** Absolute folder of the session's git worktree, once it has one. Cleared on `moved`. */
   worktree: string | null
+  /**
+   * Name of the repo (a folder in the work folder) the session builds in. Set when building
+   * starts. One repo for now; a plan that spans several repos will need a list here.
+   */
+  repo?: string | null
   /** The first `docs/plans/*.md` the planner wrote, relative to the work folder. Required to leave `planning`. */
   planPath: string | null
   /**
@@ -61,6 +66,8 @@ export interface Session {
   plannerStartedAt?: string | null
   /** Claude Code session id the builder runs under. Set by the phase step. */
   builderSessionId: string | null
+  /** When the builder terminal first started, so later opens use `--resume`. */
+  builderStartedAt?: string | null
   /** Soft delete. Archived sessions can't change phase. */
   archivedAt: string | null
   phaseChangedAt: string
@@ -73,6 +80,20 @@ export interface CreateSessionInput {
   title?: string
 }
 
+/** Leaves `planning`: a worktree of `repo` is created on the session branch and the builder starts. */
+export interface StartBuildInput {
+  sessionId: string
+  /** Repo folder name, as listed by `scanWorkspace`. */
+  repo: string
+}
+
+/** Hands a building session to a human: its branch moves into the repo checkout under a real name. */
+export interface MoveToBranchInput {
+  sessionId: string
+  /** The new branch name, e.g. `feat/video-icon`. */
+  branch: string
+}
+
 export interface SessionPhaseStep {
   id: string
   from: SessionPhase
@@ -80,7 +101,10 @@ export interface SessionPhaseStep {
   builderSessionId?: string
 }
 
-/** Streamed from the planner's Claude Code process to the renderer, tagged with its session. */
+/**
+ * Streamed from the session's Claude Code process (the planner while planning, the builder
+ * while building) to the renderer, tagged with its session.
+ */
 export type PlannerEvent =
   /** `id` is stable per block, so the chat can skip a block it already has. */
   | { sessionId: string; kind: 'text'; id: string; text: string }
@@ -97,6 +121,17 @@ export type PlannerEvent =
       /** The user pressed Stop; not an error. */
       stopped: boolean
     }
+
+/** Streamed from a session's builder terminal (real Claude Code in a pty). */
+export type BuilderTerminalEvent =
+  | { sessionId: string; kind: 'data'; data: string }
+  | { sessionId: string; kind: 'exit'; code: number }
+
+export interface BuilderTerminalOpen {
+  /** Output so far, to redraw the screen when a view attaches again. */
+  output: string
+  running: boolean
+}
 
 export interface AppApi {
   getSettings: () => Promise<AppSettings>
@@ -119,7 +154,21 @@ export interface AppApi {
   stepSessionPhase: (step: SessionPhaseStep) => Promise<Session>
   /** Archives (`true`) or restores (`false`) a session. */
   setSessionArchived: (id: string, archived: boolean) => Promise<Session>
-  /** Starts a planner turn for a `planning` session. Replies arrive through `onPlannerEvent`. */
+  /**
+   * Creates a worktree of the chosen repo on the session branch, moves the session to
+   * `building` and starts the builder on the plan. Replies arrive through `onPlannerEvent`.
+   */
+  startBuild: (input: StartBuildInput) => Promise<Session>
+  /**
+   * Moves a building session's branch into the repo checkout as `branch`, with its uncommitted
+   * files and Claude Code transcript, removes the worktree and steps to `moved`. The repo
+   * checkout must be clean; it ends up on the new branch.
+   */
+  moveToBranch: (input: MoveToBranchInput) => Promise<Session>
+  /**
+   * Sends a message to the session's agent: the planner while `planning`, the builder while
+   * `building`. Replies arrive through `onPlannerEvent`.
+   */
   sendPlannerMessage: (sessionId: string, text: string) => Promise<void>
   /** Stops the running planner turn, if any. */
   stopPlanner: (sessionId: string) => Promise<void>
@@ -127,6 +176,18 @@ export interface AppApi {
   runningPlanners: () => Promise<string[]>
   /** Subscribes to planner events for every session. Returns an unsubscribe function. */
   onPlannerEvent: (listener: (event: PlannerEvent) => void) => () => void
+  /**
+   * Attaches to a `building` session's terminal, starting Claude Code in its worktree if needed
+   * (`--resume` after the first start). Output arrives through `onBuilderEvent`.
+   */
+  openBuilder: (sessionId: string, cols: number, rows: number) => Promise<BuilderTerminalOpen>
+  writeBuilder: (sessionId: string, data: string) => void
+  resizeBuilder: (sessionId: string, cols: number, rows: number) => void
+  /** Ends the builder's Claude Code process; reopening resumes the conversation. */
+  stopBuilder: (sessionId: string) => Promise<void>
+  /** Session ids with a builder terminal running right now. */
+  runningBuilders: () => Promise<string[]>
+  onBuilderEvent: (listener: (event: BuilderTerminalEvent) => void) => () => void
   /** Opens a plan in the default Markdown app (the session's own plan when `path` is omitted). */
   openPlan: (sessionId: string, path?: string) => Promise<void>
   /** Reads a plan from docs/plans (the session's own plan when `path` is omitted). */

@@ -18,6 +18,16 @@ import {
   stepSessionPhase
 } from './sessions'
 import { isDirectory, scanWorkspace } from './workspace'
+import { startBuild } from './build'
+import { moveToBranch } from './move'
+import {
+  openBuilder,
+  resizeBuilder,
+  runningBuilders,
+  stopAllBuilders,
+  stopBuilder,
+  writeBuilder
+} from './terminal'
 
 async function requireWorkspace(): Promise<string> {
   const { workspacePath } = await loadSettings()
@@ -84,6 +94,29 @@ export function registerIpcHandlers(): void {
     setSessionArchived(await requireWorkspace(), id, archived === true)
   )
 
+  ipcMain.handle('sessions:start-build', async (_event, input) => {
+    const root = await requireWorkspace()
+    // The planner may still be writing the plan; building from a half-written plan is a mistake.
+    if (runningPlanners().includes(String(input?.sessionId))) {
+      throw new Error('Wait for the planner to finish before building.')
+    }
+    return startBuild(root, input)
+  })
+
+  ipcMain.handle('sessions:move-to-branch', async (_event, input) =>
+    moveToBranch(await requireWorkspace(), input)
+  )
+
+  ipcMain.handle('terminal:open', async (_event, sessionId, cols, rows) =>
+    openBuilder(await requireWorkspace(), String(sessionId), Number(cols), Number(rows))
+  )
+  ipcMain.on('terminal:write', (_event, sessionId, data) => writeBuilder(sessionId, data))
+  ipcMain.on('terminal:resize', (_event, sessionId, cols, rows) =>
+    resizeBuilder(sessionId, Number(cols), Number(rows))
+  )
+  ipcMain.handle('terminal:stop', (_event, sessionId) => stopBuilder(sessionId))
+  ipcMain.handle('terminal:running', () => runningBuilders())
+
   ipcMain.handle('planner:send', async (_event, sessionId, text) =>
     sendPlannerMessage(await requireWorkspace(), sessionId, text)
   )
@@ -113,5 +146,8 @@ export function registerIpcHandlers(): void {
     return plan ? readPlan(root, plan) : null
   })
 
-  app.on('before-quit', stopAllPlanners)
+  app.on('before-quit', () => {
+    stopAllPlanners()
+    stopAllBuilders()
+  })
 }

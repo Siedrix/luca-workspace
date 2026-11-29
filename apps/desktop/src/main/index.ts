@@ -22,6 +22,9 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
+    // Open filling the screen (the work area, not macOS full screen); 1100×760 is the size it
+    // returns to when un-maximized.
+    mainWindow.maximize()
     mainWindow.show()
   })
 

@@ -3,17 +3,27 @@ import { ChevronRight, FileText, Loader2, TerminalSquare, TriangleAlert } from '
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/markdown'
 import { onPlanChanged, useSessionChat, type ChatMessage } from '@/hooks/use-session-chat'
+import { parseQuestionsReply } from '@/lib/questions'
 import { cn } from '@/lib/utils'
 import type { Session } from '../../../../shared/types'
+import { BuildBar } from './build-bar'
 import { Composer } from './composer'
 import { PhaseBadge } from './phase'
 import { PlanPanel } from './plan-panel'
+import { QuestionCard } from './question-card'
 
 /**
  * One session's planning chat, with the plan as an artifact panel on the right (like Claude):
  * it opens by itself when the planner writes a plan, and from the plan cards in the chat.
  */
-export function SessionChat({ session }: { session: Session }): React.JSX.Element {
+export function SessionChat({
+  session,
+  onChanged
+}: {
+  session: Session
+  /** Re-reads sessions, e.g. after building started. */
+  onChanged: () => Promise<void>
+}): React.JSX.Element {
   const { messages, running, activity, error, send, stop } = useSessionChat(session.id)
   const endRef = useRef<HTMLDivElement>(null)
   const readOnly = session.phase !== 'planning' || Boolean(session.archivedAt)
@@ -33,74 +43,102 @@ export function SessionChat({ session }: { session: Session }): React.JSX.Elemen
     [session.id]
   )
 
+  // Questions take answers only until the user replies after them.
+  const lastUserIndex = messages.findLastIndex((m) => m.role === 'user')
+
+  const buildBar =
+    session.planPath && !readOnly ? (
+      <BuildBar session={session} plannerRunning={running} onStarted={onChanged} />
+    ) : null
+
   const togglePanel = (path: string): void =>
     setPanel(panelPath === path ? null : { sessionId: session.id, path })
 
+  // The header spans the whole width; the chat and the right column sit under it.
   return (
-    <div className="flex min-w-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b px-6">
-          <h1 className="min-w-0 truncate text-sm font-medium">{session.title}</h1>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {session.planPath && (
-              <Button
-                variant={panelPath === session.planPath ? 'secondary' : 'outline'}
-                size="sm"
-                title={session.planPath}
-                onClick={() => togglePanel(session.planPath!)}
-              >
-                <FileText /> Plan
-              </Button>
-            )}
-            <PhaseBadge phase={session.phase} />
-          </div>
-        </header>
+    <div className="flex min-w-0 flex-1 flex-col">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b px-6">
+        <h1 className="min-w-0 truncate text-sm font-medium">{session.title}</h1>
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          {session.planPath && (
+            <Button
+              variant={panelPath === session.planPath ? 'secondary' : 'outline'}
+              size="sm"
+              title={session.planPath}
+              onClick={() => togglePanel(session.planPath!)}
+            >
+              <FileText /> Plan
+            </Button>
+          )}
+          <PhaseBadge phase={session.phase} />
+        </div>
+      </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
-            {messages.length === 0 && !running && (
-              <p className="text-center text-sm text-muted-foreground">
-                Describe what you want to plan. The plan is written to docs/plans.
-              </p>
-            )}
-            {messages.map((m) => (
-              <Message key={m.id} message={m} activePath={panelPath} onOpenArtifact={togglePanel} />
-            ))}
-            {running && (
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <Loader2 className="size-3.5 shrink-0 animate-spin" />
-                <span className="truncate">{activity ?? 'Thinking…'}</span>
-              </div>
-            )}
-            {error && !running && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm"
-              >
-                <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
-                <p className="min-w-0 break-words">{error}</p>
-              </div>
-            )}
-            <div ref={endRef} />
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
+              {messages.length === 0 && !running && (
+                <p className="text-center text-sm text-muted-foreground">
+                  Describe what you want to plan. The plan is written to docs/plans.
+                </p>
+              )}
+              {messages.map((m, i) => (
+                <Message
+                  key={m.id}
+                  message={m}
+                  activePath={panelPath}
+                  onOpenArtifact={togglePanel}
+                  canAnswer={i > lastUserIndex && !readOnly && !running}
+                  onAnswer={send}
+                />
+              ))}
+              {running && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 shrink-0 animate-spin" />
+                  <span className="truncate">{activity ?? 'Thinking…'}</span>
+                </div>
+              )}
+              {error && !running && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm"
+                >
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
+                  <p className="min-w-0 break-words">{error}</p>
+                </div>
+              )}
+              <div ref={endRef} />
+            </div>
+          </div>
+
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pb-6">
+            <Composer
+              key={session.id}
+              placeholder={readOnly ? 'This session is no longer planning.' : 'Reply…'}
+              onSend={send}
+              disabled={readOnly}
+              busy={running}
+              onStop={stop}
+              autoFocus
+            />
           </div>
         </div>
 
-        <div className="mx-auto w-full max-w-3xl px-6 pb-6">
-          <Composer
-            key={session.id}
-            placeholder={readOnly ? 'This session is no longer planning.' : 'Reply…'}
-            onSend={send}
-            disabled={readOnly}
-            busy={running}
-            onStop={stop}
-            autoFocus
+        {/* Right of the chat: the build card tops its own column, or the plan panel while open. */}
+        {panelPath ? (
+          <PlanPanel
+            sessionId={session.id}
+            path={panelPath}
+            onClose={() => setPanel(null)}
+            top={buildBar}
           />
-        </div>
+        ) : (
+          buildBar && (
+            <aside className="w-72 shrink-0 overflow-y-auto border-l p-4">{buildBar}</aside>
+          )
+        )}
       </div>
-
-      {panelPath && (
-        <PlanPanel sessionId={session.id} path={panelPath} onClose={() => setPanel(null)} />
-      )}
     </div>
   )
 }
@@ -108,11 +146,16 @@ export function SessionChat({ session }: { session: Session }): React.JSX.Elemen
 function Message({
   message: m,
   activePath,
-  onOpenArtifact
+  onOpenArtifact,
+  canAnswer,
+  onAnswer
 }: {
   message: ChatMessage
   activePath: string | null
   onOpenArtifact: (path: string) => void
+  /** This reply's questions can still be answered. */
+  canAnswer: boolean
+  onAnswer: (text: string) => Promise<void>
 }): React.JSX.Element {
   switch (m.role) {
     case 'user':
@@ -154,7 +197,16 @@ function Message({
           <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
         </button>
       )
-    default:
-      return <Markdown>{m.text}</Markdown>
+    default: {
+      const reply = parseQuestionsReply(m.text)
+      if (!reply) return <Markdown>{m.text}</Markdown>
+      return (
+        <div className="flex flex-col gap-3">
+          {reply.before && <Markdown>{reply.before}</Markdown>}
+          <QuestionCard questions={reply.questions} active={canAnswer} onSubmit={onAnswer} />
+          {reply.after && <Markdown>{reply.after}</Markdown>}
+        </div>
+      )
+    }
   }
 }

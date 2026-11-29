@@ -92,6 +92,19 @@ export function plannerPrompt(root: string, session: Session): string {
       `- read-only git in a repo folder: \`git -C <repo> ${GIT_READ.join('|')} ...\` (repos cloned during this turn work from the next message)`,
       'If a command is denied, use a simpler one or a file tool instead. Bash is not blocked as a whole.'
     ].join('\n'),
+    [
+      'When you need answers from the user before you can write or change the plan, ask them in a `questions` block instead of a numbered list. The app shows it as pickers and sends the answers back as the next message. The block is a fenced code block with the language `questions` holding a JSON array, for example:',
+      '```questions',
+      '[{"header":"Screen","question":"Which screen gets the icon?","multiSelect":false,"options":[{"label":"Programa Luca (Recommended)","description":"views/ProgramaLuca/ProgramaLucaPage.tsx: one section per course and week"},{"label":"My Classes","description":"Also uses accordions"}]}]',
+      '```',
+      'Rules for the block:',
+      '- 1 to 4 questions, each with 2 to 4 options. Put the option you recommend first and add " (Recommended)" to its label.',
+      '- `header` is a short chip label of at most 12 characters. `label` is 1 to 5 words; put file paths and trade-offs in `description`. Markdown inline code in `description` is fine.',
+      '- Set `multiSelect` to true only when several options can be picked together.',
+      '- Do not add an "Other" option; the app always offers a free-text answer.',
+      '- Use only one block per reply, and put it at the end. Before it, say in one or two sentences what you found; do not repeat the questions in prose.',
+      '- After the block, stop and wait for the answers.'
+    ].join('\n'),
     'Keep replies short. When you write or update the plan, say so and name the file.'
   ].join('\n\n')
 }
@@ -99,7 +112,7 @@ export function plannerPrompt(root: string, session: Session): string {
 let claudePath: Promise<string> | null = null
 
 /** Apps opened from Finder don't get the shell's PATH, so look in the usual install places. */
-function findClaude(): Promise<string> {
+export function findClaude(): Promise<string> {
   claudePath ??= (async () => {
     const candidates = [
       join(homedir(), '.local', 'bin', 'claude'),
@@ -120,7 +133,7 @@ function findClaude(): Promise<string> {
   return claudePath
 }
 
-function pathEnv(): string {
+export function pathEnv(): string {
   const extra = [join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
   return [process.env.PATH, ...extra].filter(Boolean).join(':')
 }

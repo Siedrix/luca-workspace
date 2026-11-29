@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { AppApi, PlannerEvent } from '../shared/types'
+import type { AppApi, BuilderTerminalEvent, PlannerEvent } from '../shared/types'
 
 const api: AppApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -12,6 +12,8 @@ const api: AppApi = {
   createSession: (input) => ipcRenderer.invoke('sessions:create', input),
   stepSessionPhase: (step) => ipcRenderer.invoke('sessions:step-phase', step),
   setSessionArchived: (id, archived) => ipcRenderer.invoke('sessions:set-archived', id, archived),
+  startBuild: (input) => ipcRenderer.invoke('sessions:start-build', input),
+  moveToBranch: (input) => ipcRenderer.invoke('sessions:move-to-branch', input),
   sendPlannerMessage: (sessionId, text) => ipcRenderer.invoke('planner:send', sessionId, text),
   stopPlanner: (sessionId) => ipcRenderer.invoke('planner:stop', sessionId),
   runningPlanners: () => ipcRenderer.invoke('planner:running'),
@@ -19,6 +21,19 @@ const api: AppApi = {
     const handler = (_event: Electron.IpcRendererEvent, data: PlannerEvent): void => listener(data)
     ipcRenderer.on('planner:event', handler)
     return () => ipcRenderer.removeListener('planner:event', handler)
+  },
+  openBuilder: (sessionId, cols, rows) =>
+    ipcRenderer.invoke('terminal:open', sessionId, cols, rows),
+  writeBuilder: (sessionId, data) => ipcRenderer.send('terminal:write', sessionId, data),
+  resizeBuilder: (sessionId, cols, rows) =>
+    ipcRenderer.send('terminal:resize', sessionId, cols, rows),
+  stopBuilder: (sessionId) => ipcRenderer.invoke('terminal:stop', sessionId),
+  runningBuilders: () => ipcRenderer.invoke('terminal:running'),
+  onBuilderEvent: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: BuilderTerminalEvent): void =>
+      listener(data)
+    ipcRenderer.on('terminal:event', handler)
+    return () => ipcRenderer.removeListener('terminal:event', handler)
   },
   openPlan: (sessionId, path) => ipcRenderer.invoke('sessions:open-plan', sessionId, path),
   readPlan: (sessionId, path) => ipcRenderer.invoke('sessions:read-plan', sessionId, path)
