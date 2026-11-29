@@ -1,12 +1,16 @@
 import { useState } from 'react'
-import { FileText, GitBranch } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { FileText, GitBranch, GitCommit } from 'lucide-react'
+import { useBranchStatus } from '@/hooks/use-branch-status'
+import { changesSummary } from '@/lib/changes'
+import { cn } from '@/lib/utils'
 import type { Session } from '../../../../shared/types'
 import { BuilderTerminal } from './builder-terminal'
+import { ChangesPanel } from './changes-panel'
 import { MoveToBranch } from './move-to-branch'
 import { PhaseBadge } from './phase'
+import { OpenPr } from './open-pr'
 import { PlanPanel } from './plan-panel'
-import { PushToQa } from './push-to-qa'
+import { PushToEnv } from './push-to-env'
 
 /**
  * A session past planning: the builder terminal with the plan beside it. There is no chat here,
@@ -21,8 +25,19 @@ export function SessionBuild({
   /** Re-reads sessions, e.g. after a move. */
   onChanged: () => Promise<void>
 }): React.JSX.Element {
-  const [showPlan, setShowPlan] = useState(true)
+  const [panel, setPanel] = useState<'plan' | 'changes' | null>(session.planPath ? 'plan' : null)
   const active = !session.archivedAt
+  const branch = useBranchStatus(session.id, session.phase)
+  const { status } = branch
+  const warnings = changesSummary(status).lines
+  // Uncommitted files plus commits origin doesn't have yet.
+  const pending = status
+    ? status.files.length + (status.onOrigin ? status.ahead : status.commits.length)
+    : 0
+  const afterAction = async (): Promise<void> => {
+    await Promise.all([onChanged(), branch.refresh()])
+  }
+  const toggle = (next: 'plan' | 'changes'): void => setPanel((p) => (p === next ? null : next))
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -39,21 +54,53 @@ export function SessionBuild({
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {session.phase === 'building' && active && (
-            <MoveToBranch session={session} onMoved={onChanged} />
+            <MoveToBranch session={session} onMoved={afterAction} />
           )}
           {session.phase === 'moved' && active && (
-            <PushToQa session={session} onPushed={onChanged} />
+            <>
+              <OpenPr session={session} warnings={warnings} onChanged={afterAction} />
+              <PushToEnv env="dev" session={session} warnings={warnings} onChanged={afterAction} />
+              <PushToEnv env="qa" session={session} warnings={warnings} onChanged={afterAction} />
+            </>
           )}
-          {session.planPath && (
-            <Button
-              variant={showPlan ? 'secondary' : 'outline'}
-              size="sm"
-              title={session.planPath}
-              onClick={() => setShowPlan((v) => !v)}
+          {/* One switch for the side panel: the plan or the branch's changes. */}
+          <div className="flex items-center rounded-md border p-0.5">
+            {session.planPath && (
+              <button
+                type="button"
+                title={session.planPath}
+                aria-pressed={panel === 'plan'}
+                onClick={() => toggle('plan')}
+                className={cn(
+                  'flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors [&_svg]:size-3.5',
+                  panel === 'plan'
+                    ? 'bg-secondary text-secondary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                <FileText /> Plan
+              </button>
+            )}
+            <button
+              type="button"
+              title={warnings.join('\n') || 'Commits and uncommitted files'}
+              aria-pressed={panel === 'changes'}
+              onClick={() => toggle('changes')}
+              className={cn(
+                'flex h-7 items-center gap-1.5 rounded px-2.5 text-xs font-medium transition-colors [&_svg]:size-3.5',
+                panel === 'changes'
+                  ? 'bg-secondary text-secondary-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
             >
-              <FileText /> Plan
-            </Button>
-          )}
+              <GitCommit /> Changes
+              {pending > 0 && (
+                <span className="rounded-full bg-amber-500/20 px-1.5 text-[10px] leading-4 text-amber-500">
+                  {pending}
+                </span>
+              )}
+            </button>
+          </div>
           <PhaseBadge phase={session.phase} />
         </div>
       </header>
@@ -67,11 +114,20 @@ export function SessionBuild({
             This session is archived.
           </div>
         )}
-        {showPlan && session.planPath && (
+        {panel === 'plan' && session.planPath && (
           <PlanPanel
             sessionId={session.id}
             path={session.planPath}
-            onClose={() => setShowPlan(false)}
+            onClose={() => setPanel(null)}
+          />
+        )}
+        {panel === 'changes' && (
+          <ChangesPanel
+            status={status}
+            error={branch.error}
+            refreshing={branch.refreshing}
+            onRefresh={() => void branch.refresh(true)}
+            onClose={() => setPanel(null)}
           />
         )}
       </div>

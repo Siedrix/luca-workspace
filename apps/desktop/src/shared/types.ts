@@ -74,6 +74,10 @@ export interface Session {
   qaPushedAt?: string | null
   /** The branch commit that push carried to `qa`. */
   qaCommit?: string | null
+  /** Last time the branch was merged into `dev` and pushed (which deploys dev). */
+  devPushedAt?: string | null
+  /** The branch commit that push carried to `dev`. */
+  devCommit?: string | null
   /** Soft delete. Archived sessions can't change phase. */
   archivedAt: string | null
   phaseChangedAt: string
@@ -84,6 +88,51 @@ export interface Session {
 /** Sessions run on the whole work folder, so creating one only needs an optional title. */
 export interface CreateSessionInput {
   title?: string
+}
+
+/** Environment branches a session can be pushed to; a push to one deploys it. */
+export type EnvBranch = 'dev' | 'qa'
+
+/** A commit on a session branch that main doesn't have. */
+export interface BranchCommit {
+  sha: string
+  subject: string
+  author: string
+  /** ISO date the commit was made. */
+  date: string
+  /** Whether `origin/<branch>` already has it. */
+  pushed: boolean
+}
+
+/** A file with uncommitted changes, as `git status --porcelain` reports it. */
+export interface ChangedFile {
+  path: string
+  /** The two-letter porcelain code, e.g. ` M`, `A `, `??`. */
+  code: string
+}
+
+/** What a session branch holds locally and what origin already has, for the Changes panel. */
+export interface BranchStatus {
+  branch: string
+  /** The main ref the commits are counted from, e.g. `origin/main`. */
+  base: string | null
+  /**
+   * Whether the branch is checked out where its files can be read: the session worktree while
+   * building, the repo checkout once moved. When false, `files` is empty because it's unknown.
+   */
+  checkedOut: boolean
+  /** The folder `files` comes from. */
+  cwd: string | null
+  /** Whether origin has this branch at all. */
+  onOrigin: boolean
+  /** Commits on the branch origin doesn't have, and commits origin has that the branch doesn't. */
+  ahead: number
+  behind: number
+  /** Newest first, at most 200. */
+  commits: BranchCommit[]
+  files: ChangedFile[]
+  /** The branch tip. */
+  head: string | null
 }
 
 /** Leaves `planning`: a worktree of `repo` is created on the session branch and the builder starts. */
@@ -172,11 +221,19 @@ export interface AppApi {
    */
   moveToBranch: (input: MoveToBranchInput) => Promise<Session>
   /**
-   * Sends a moved session's branch to QA: pushes it to origin, opens its pull request into main
-   * (or reuses the open one), then merges it into `qa` and pushes `qa`, which deploys QA. The
-   * repo checkout is not touched; the merge happens in a temporary worktree.
+   * The session branch's commits since main (each marked pushed or not), its uncommitted files
+   * and how far it is from origin. `fetch` refreshes origin's refs first; without it this only
+   * reads local refs, so it's cheap to poll.
    */
-  pushToQa: (sessionId: string) => Promise<Session>
+  branchStatus: (sessionId: string, fetch?: boolean) => Promise<BranchStatus>
+  /** Pushes a moved session's branch and opens its pull request into main (or finds the open one). */
+  openPullRequest: (sessionId: string) => Promise<Session>
+  /**
+   * Sends a moved session's branch to an environment: pushes it to origin, merges it into `env`
+   * (`dev` or `qa`) and pushes that, which deploys it. No PR is opened. The repo checkout is not
+   * touched; the merge happens in a temporary worktree.
+   */
+  pushToEnv: (sessionId: string, env: EnvBranch) => Promise<Session>
   /**
    * Sends a message to the session's agent: the planner while `planning`, the builder while
    * `building`. Replies arrive through `onPlannerEvent`.

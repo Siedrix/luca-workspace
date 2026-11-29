@@ -48,12 +48,13 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
 
 /**
  * The latest main of `repo`: fetches origin and returns `origin/<default branch>`. Falls back to
- * a local `main`/`master` when the repo has no origin.
+ * a local `main`/`master` when the repo has no origin. With `fetch` false it reads the refs as
+ * they are, which is quick enough to poll.
  */
-export async function latestMain(repo: string): Promise<string> {
+export async function latestMain(repo: string, fetch = true): Promise<string> {
   const remotes = (await git(repo, 'remote')).split('\n')
   if (remotes.includes('origin')) {
-    await git(repo, 'fetch', 'origin', '--prune')
+    if (fetch) await git(repo, 'fetch', 'origin', '--prune')
     // origin/HEAD names the default branch, if the clone recorded it.
     const head = await git(repo, 'symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD').catch(
       () => ''
