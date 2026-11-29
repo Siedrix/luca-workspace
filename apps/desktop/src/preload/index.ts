@@ -20,7 +20,8 @@ const api: AppApi = {
     ipcRenderer.on('planner:event', handler)
     return () => ipcRenderer.removeListener('planner:event', handler)
   },
-  openPlan: (sessionId) => ipcRenderer.invoke('sessions:open-plan', sessionId)
+  openPlan: (sessionId, path) => ipcRenderer.invoke('sessions:open-plan', sessionId, path),
+  readPlan: (sessionId, path) => ipcRenderer.invoke('sessions:read-plan', sessionId, path)
 }
 
 if (process.contextIsolated) {

@@ -4,6 +4,7 @@ import { ensureWorkspaceDb, readWorkspaceDb } from './db'
 import { loadSettings, saveSettings } from './settings'
 import {
   planPathIn,
+  readPlan,
   runningPlanners,
   sendPlannerMessage,
   stopAllPlanners,
@@ -91,14 +92,25 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('planner:running', () => runningPlanners())
 
-  ipcMain.handle('sessions:open-plan', async (_event, sessionId) => {
+  /** The session's own plan, or another file in docs/plans when `path` is given. */
+  const planFor = async (sessionId: unknown, path: unknown): Promise<[string, string | null]> => {
     const root = await requireWorkspace()
     const session = await getSession(root, String(sessionId))
-    // Only ever open a file inside docs/plans, whatever the record says.
-    const plan = session?.planPath ? planPathIn(root, session.planPath) : null
+    const wanted = typeof path === 'string' ? path : session?.planPath
+    // Only ever touch a file inside docs/plans, whatever the record or caller says.
+    return [root, wanted ? planPathIn(root, wanted) : null]
+  }
+
+  ipcMain.handle('sessions:open-plan', async (_event, sessionId, path) => {
+    const [root, plan] = await planFor(sessionId, path)
     if (!plan) throw new Error('This session has no plan yet.')
     const error = await shell.openPath(join(root, plan))
     if (error) throw new Error(error)
+  })
+
+  ipcMain.handle('sessions:read-plan', async (_event, sessionId, path) => {
+    const [root, plan] = await planFor(sessionId, path)
+    return plan ? readPlan(root, plan) : null
   })
 
   app.on('before-quit', stopAllPlanners)

@@ -183,6 +183,20 @@ function describeTool(root: string, name: string, input: Record<string, unknown>
   }
 }
 
+/** Reads a plan inside docs/plans. Returns null for anything outside it or unreadable. */
+export async function readPlan(
+  root: string,
+  path: string
+): Promise<{ path: string; content: string } | null> {
+  const plan = planPathIn(root, path)
+  if (!plan) return null
+  try {
+    return { path: plan, content: await readFile(join(root, plan), 'utf8') }
+  } catch {
+    return null
+  }
+}
+
 /** First "# Heading" of a plan, used as the session title. */
 async function planTitle(root: string, planPath: string): Promise<string | null> {
   try {
@@ -239,8 +253,7 @@ export async function sendPlannerMessage(
   child.stdin.end(text)
 
   // Plan files this turn wrote, by tool call id, confirmed once the tool succeeds.
-  const pendingWrites = new Map<string, string>()
-  const written: string[] = []
+  const pendingWrites = new Map<string, { plan: string; tool: string }>()
   // Blocks already sent to the renderer this turn.
   const seen = new Set<string>()
   let resultError: string | null = null
@@ -279,7 +292,7 @@ export async function sendPlannerMessage(
             typeof input.file_path === 'string'
           ) {
             const plan = planPathIn(root, input.file_path)
-            if (plan) pendingWrites.set(String(block.id), plan)
+            if (plan) pendingWrites.set(String(block.id), { plan, tool: name })
           }
         }
       }
@@ -287,8 +300,25 @@ export async function sendPlannerMessage(
       const content = (event.message as { content?: unknown })?.content
       if (Array.isArray(content)) {
         for (const block of content as Record<string, unknown>[]) {
-          const plan = pendingWrites.get(String(block.tool_use_id))
-          if (block.type === 'tool_result' && plan && !block.is_error) written.push(plan)
+          const write = pendingWrites.get(String(block.tool_use_id))
+          if (block.type !== 'tool_result' || !write || block.is_error) continue
+          // The plan checker: link the first plan this session writes, and copy its title.
+          let created = false
+          if (!session.planPath) {
+            session.planPath = write.plan
+            created = true
+            const title = await planTitle(root, write.plan)
+            await patchSession(root, sessionId, (current) =>
+              current.planPath ? {} : { planPath: write.plan, ...(title ? { title } : {}) }
+            ).catch(() => undefined)
+          }
+          emit({
+            sessionId,
+            kind: 'plan',
+            id: String(block.tool_use_id),
+            path: write.plan,
+            action: created || write.tool === 'Write' ? 'wrote' : 'updated'
+          })
         }
       }
     } else if (type === 'result') {
@@ -344,16 +374,7 @@ export async function sendPlannerMessage(
       error = stderr.trim().split('\n').pop() || `Claude Code exited with code ${code}.`
     }
 
-    // The plan checker: link the first plan this session wrote, and copy its title.
-    let planPath = session.planPath
-    if (!planPath && written.length > 0) {
-      planPath = written[0]
-      const title = await planTitle(root, planPath)
-      await patchSession(root, sessionId, (current) =>
-        current.planPath ? {} : { planPath, ...(title ? { title } : {}) }
-      ).catch(() => undefined)
-    }
-    emit({ sessionId, kind: 'done', error, planPath, stopped: wasStopped })
+    emit({ sessionId, kind: 'done', error, planPath: session.planPath, stopped: wasStopped })
   }
 
   child.on('error', (err) => void finish(err, null))

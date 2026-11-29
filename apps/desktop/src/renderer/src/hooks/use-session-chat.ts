@@ -5,8 +5,11 @@ import type { PlannerEvent } from '../../../shared/types'
 export interface ChatMessage {
   id: string
   /** `note` is a quiet status line from the app, e.g. "Stopped". */
-  role: 'user' | 'assistant' | 'note' | 'command'
+  /** `artifact` is a plan the planner wrote; `text` holds its path. */
+  role: 'user' | 'assistant' | 'note' | 'command' | 'artifact'
   text: string
+  /** Extra detail, e.g. "wrote" or "updated" for an artifact. */
+  label?: string
   createdAt: string
 }
 
@@ -58,6 +61,7 @@ const IDLE: Live = { running: false, activity: null, error: null }
 const live = new Map<string, Live>()
 const listeners = new Set<() => void>()
 const doneListeners = new Set<(event: PlannerEvent) => void>()
+const planListeners = new Set<(sessionId: string, path: string) => void>()
 let version = 0
 let subscribed = false
 
@@ -86,6 +90,14 @@ function ensureSubscribed(): void {
       appendChat(event.sessionId, { id: event.id, role: 'assistant', text: event.text })
     } else if (event.kind === 'command') {
       appendChat(event.sessionId, { id: event.id, role: 'command', text: event.text })
+    } else if (event.kind === 'plan') {
+      appendChat(event.sessionId, {
+        id: event.id,
+        role: 'artifact',
+        text: event.path,
+        label: event.action
+      })
+      for (const listener of planListeners) listener(event.sessionId, event.path)
     } else if (event.kind === 'activity') {
       setLive(event.sessionId, { running: true, activity: event.text })
     } else {
@@ -106,6 +118,13 @@ export function onPlannerDone(listener: (event: PlannerEvent) => void): () => vo
   ensureSubscribed()
   doneListeners.add(listener)
   return () => doneListeners.delete(listener)
+}
+
+/** Called each time the planner writes or edits a plan, for any session. */
+export function onPlanChanged(listener: (sessionId: string, path: string) => void): () => void {
+  ensureSubscribed()
+  planListeners.add(listener)
+  return () => planListeners.delete(listener)
 }
 
 function subscribe(listener: () => void): () => void {

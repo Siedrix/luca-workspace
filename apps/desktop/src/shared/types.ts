@@ -87,6 +87,8 @@ export type PlannerEvent =
   | { sessionId: string; kind: 'activity'; text: string }
   /** A shell command the planner ran; kept in the chat for review. */
   | { sessionId: string; kind: 'command'; id: string; text: string }
+  /** The planner wrote or edited a plan in docs/plans; shown as an artifact. */
+  | { sessionId: string; kind: 'plan'; id: string; path: string; action: 'wrote' | 'updated' }
   | {
       sessionId: string
       kind: 'done'
@@ -125,6 +127,8 @@ export interface AppApi {
   runningPlanners: () => Promise<string[]>
   /** Subscribes to planner events for every session. Returns an unsubscribe function. */
   onPlannerEvent: (listener: (event: PlannerEvent) => void) => () => void
-  /** Opens the session's plan in the default Markdown app. */
-  openPlan: (sessionId: string) => Promise<void>
+  /** Opens a plan in the default Markdown app (the session's own plan when `path` is omitted). */
+  openPlan: (sessionId: string, path?: string) => Promise<void>
+  /** Reads a plan from docs/plans (the session's own plan when `path` is omitted). */
+  readPlan: (sessionId: string, path?: string) => Promise<{ path: string; content: string } | null>
 }
