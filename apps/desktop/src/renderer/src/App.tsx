@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { TopBar, type Section } from '@/components/top-bar'
+import { WindowDragStrip } from '@/components/window-drag-strip'
 import { Onboarding } from '@/pages/onboarding'
 import { Repos } from '@/pages/repos'
 import { Sessions } from '@/pages/sessions'
@@ -31,7 +32,12 @@ function App(): React.JSX.Element | null {
   if (!settings) return null
 
   if (!settings.workspacePath) {
-    return <Onboarding onComplete={setSettings} />
+    return (
+      <>
+        <WindowDragStrip />
+        <Onboarding onComplete={setSettings} />
+      </>
+    )
   }
 
   if (view === 'settings') {

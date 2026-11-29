@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { WorkFolderPicker } from '@/components/work-folder-picker'
 import { ipcErrorMessage } from '@/lib/errors'
+import { cn } from '@/lib/utils'
+import { dragRegion, noDragRegion, trafficLightGutter } from '@/lib/window-chrome'
 import type { AppSettings } from '../../../shared/types'
 
 interface SettingsProps {
@@ -34,8 +36,20 @@ export function Settings({ settings, onSaved, onClose }: SettingsProps): React.J
 
   return (
     <main className="flex h-screen flex-col">
-      <header className="flex items-center gap-2 border-b px-4 py-3">
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Back">
+      <header
+        className={cn(
+          'flex items-center gap-2 border-b py-3 pr-4',
+          trafficLightGutter('pl-4'),
+          dragRegion
+        )}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          aria-label="Back"
+          className={noDragRegion}
+        >
           <ArrowLeft />
         </Button>
         <h1 className="text-lg font-semibold">Settings</h1>

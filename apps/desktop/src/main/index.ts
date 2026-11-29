@@ -3,6 +3,7 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { registerIpcHandlers } from './ipc'
+import { hideTrafficLightsUntilHover, TRAFFIC_LIGHT_POSITION } from './window-chrome'
 
 function createWindow(): void {
   // Create the browser window.
@@ -15,11 +16,17 @@ function createWindow(): void {
     autoHideMenuBar: true,
     backgroundColor: '#0a0a0a',
     ...(process.platform === 'linux' ? { icon } : {}),
+    // On macOS the top bar doubles as the title bar; the traffic lights appear on hover.
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: TRAFFIC_LIGHT_POSITION }
+      : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
     }
   })
+
+  hideTrafficLightsUntilHover(mainWindow)
 
   mainWindow.on('ready-to-show', () => {
     // Open filling the screen (the work area, not macOS full screen); 1100×760 is the size it

@@ -1,6 +1,7 @@
 import { FolderGit2, Settings as SettingsIcon, Workflow } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { dragRegion, noDragRegion, trafficLightGutter } from '@/lib/window-chrome'
 
 export type Section = 'sessions' | 'repos'
 
@@ -26,12 +27,18 @@ export function TopBar({
   const folderName = workspacePath.split(/[\\/]/).filter(Boolean).pop() ?? workspacePath
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-4 border-b px-4">
+    <header
+      className={cn(
+        'flex h-12 shrink-0 items-center gap-4 border-b pr-4 select-none',
+        trafficLightGutter('pl-4'),
+        dragRegion
+      )}
+    >
       <p className="max-w-48 truncate text-sm font-semibold" title={workspacePath}>
         {folderName}
       </p>
 
-      <nav aria-label="Sections" className="flex items-center gap-1">
+      <nav aria-label="Sections" className={cn('flex items-center gap-1', noDragRegion)}>
         {SECTIONS.map(({ id, label, icon: Icon }) => {
           const active = id === section
           return (
@@ -54,7 +61,12 @@ export function TopBar({
         })}
       </nav>
 
-      <Button variant="ghost" size="sm" className="ml-auto" onClick={onOpenSettings}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className={cn('ml-auto', noDragRegion)}
+        onClick={onOpenSettings}
+      >
         <SettingsIcon /> Settings
       </Button>
     </header>
