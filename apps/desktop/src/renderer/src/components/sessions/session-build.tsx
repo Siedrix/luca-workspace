@@ -6,6 +6,7 @@ import { BuilderTerminal } from './builder-terminal'
 import { MoveToBranch } from './move-to-branch'
 import { PhaseBadge } from './phase'
 import { PlanPanel } from './plan-panel'
+import { PushToQa } from './push-to-qa'
 
 /**
  * A session past planning: the builder terminal with the plan beside it. There is no chat here,
@@ -39,6 +40,9 @@ export function SessionBuild({
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {session.phase === 'building' && active && (
             <MoveToBranch session={session} onMoved={onChanged} />
+          )}
+          {session.phase === 'moved' && active && (
+            <PushToQa session={session} onPushed={onChanged} />
           )}
           {session.planPath && (
             <Button

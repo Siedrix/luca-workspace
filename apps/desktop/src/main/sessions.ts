@@ -147,7 +147,18 @@ export async function patchSession(
   id: string,
   fn: (
     current: Session
-  ) => Partial<Pick<Session, 'title' | 'planPath' | 'plannerStartedAt' | 'builderStartedAt'>>
+  ) => Partial<
+    Pick<
+      Session,
+      | 'title'
+      | 'planPath'
+      | 'plannerStartedAt'
+      | 'builderStartedAt'
+      | 'prUrl'
+      | 'qaPushedAt'
+      | 'qaCommit'
+    >
+  >
 ): Promise<Session> {
   let result: Session | undefined
   await updateWorkspaceDb(root, (db) => {

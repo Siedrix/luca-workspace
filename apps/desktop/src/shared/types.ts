@@ -68,6 +68,12 @@ export interface Session {
   builderSessionId: string | null
   /** When the builder terminal first started, so later opens use `--resume`. */
   builderStartedAt?: string | null
+  /** The session branch's pull request into main, once one was opened or found. */
+  prUrl?: string | null
+  /** Last time the branch was merged into `qa` and pushed (which deploys QA). */
+  qaPushedAt?: string | null
+  /** The branch commit that push carried to `qa`. */
+  qaCommit?: string | null
   /** Soft delete. Archived sessions can't change phase. */
   archivedAt: string | null
   phaseChangedAt: string
@@ -165,6 +171,12 @@ export interface AppApi {
    * checkout must be clean; it ends up on the new branch.
    */
   moveToBranch: (input: MoveToBranchInput) => Promise<Session>
+  /**
+   * Sends a moved session's branch to QA: pushes it to origin, opens its pull request into main
+   * (or reuses the open one), then merges it into `qa` and pushes `qa`, which deploys QA. The
+   * repo checkout is not touched; the merge happens in a temporary worktree.
+   */
+  pushToQa: (sessionId: string) => Promise<Session>
   /**
    * Sends a message to the session's agent: the planner while `planning`, the builder while
    * `building`. Replies arrive through `onPlannerEvent`.
