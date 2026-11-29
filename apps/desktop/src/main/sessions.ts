@@ -157,6 +157,8 @@ export async function patchSession(
       | 'prUrl'
       | 'qaPushedAt'
       | 'qaCommit'
+      | 'devPushedAt'
+      | 'devCommit'
     >
   >
 ): Promise<Session> {

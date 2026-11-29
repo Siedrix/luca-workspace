@@ -20,7 +20,8 @@ import {
 import { isDirectory, scanWorkspace } from './workspace'
 import { startBuild } from './build'
 import { moveToBranch } from './move'
-import { pushToQa } from './qa'
+import { openPullRequest, pushToEnv } from './qa'
+import { branchStatus } from './changes'
 import {
   openBuilder,
   resizeBuilder,
@@ -108,8 +109,16 @@ export function registerIpcHandlers(): void {
     moveToBranch(await requireWorkspace(), input)
   )
 
-  ipcMain.handle('sessions:push-to-qa', async (_event, sessionId) =>
-    pushToQa(await requireWorkspace(), String(sessionId))
+  ipcMain.handle('sessions:branch-status', async (_event, sessionId, fetch) =>
+    branchStatus(await requireWorkspace(), String(sessionId), fetch === true)
+  )
+
+  ipcMain.handle('sessions:open-pull-request', async (_event, sessionId) =>
+    openPullRequest(await requireWorkspace(), String(sessionId))
+  )
+
+  ipcMain.handle('sessions:push-to-env', async (_event, sessionId, env) =>
+    pushToEnv(await requireWorkspace(), String(sessionId), env)
   )
 
   ipcMain.handle('terminal:open', async (_event, sessionId, cols, rows) =>

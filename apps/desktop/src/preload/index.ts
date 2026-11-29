@@ -14,7 +14,10 @@ const api: AppApi = {
   setSessionArchived: (id, archived) => ipcRenderer.invoke('sessions:set-archived', id, archived),
   startBuild: (input) => ipcRenderer.invoke('sessions:start-build', input),
   moveToBranch: (input) => ipcRenderer.invoke('sessions:move-to-branch', input),
-  pushToQa: (sessionId) => ipcRenderer.invoke('sessions:push-to-qa', sessionId),
+  branchStatus: (sessionId, fetch) =>
+    ipcRenderer.invoke('sessions:branch-status', sessionId, fetch),
+  openPullRequest: (sessionId) => ipcRenderer.invoke('sessions:open-pull-request', sessionId),
+  pushToEnv: (sessionId, env) => ipcRenderer.invoke('sessions:push-to-env', sessionId, env),
   sendPlannerMessage: (sessionId, text) => ipcRenderer.invoke('planner:send', sessionId, text),
   stopPlanner: (sessionId) => ipcRenderer.invoke('planner:stop', sessionId),
   runningPlanners: () => ipcRenderer.invoke('planner:running'),
