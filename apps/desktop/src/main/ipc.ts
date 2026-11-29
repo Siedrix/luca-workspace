@@ -20,6 +20,7 @@ import {
 import { isDirectory, scanWorkspace } from './workspace'
 import { startBuild } from './build'
 import { moveToBranch } from './move'
+import { pushToQa } from './qa'
 import {
   openBuilder,
   resizeBuilder,
@@ -105,6 +106,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('sessions:move-to-branch', async (_event, input) =>
     moveToBranch(await requireWorkspace(), input)
+  )
+
+  ipcMain.handle('sessions:push-to-qa', async (_event, sessionId) =>
+    pushToQa(await requireWorkspace(), String(sessionId))
   )
 
   ipcMain.handle('terminal:open', async (_event, sessionId, cols, rows) =>

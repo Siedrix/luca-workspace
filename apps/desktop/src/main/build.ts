@@ -4,7 +4,7 @@ import { mkdir, rm } from 'fs/promises'
 import { join, relative, resolve, sep, isAbsolute } from 'path'
 import { promisify } from 'util'
 import { app } from 'electron'
-import { readPlan } from './planner'
+import { pathEnv, readPlan } from './planner'
 import { getSession, SESSION_BRANCH, stepSessionPhase } from './sessions'
 import { scanWorkspace } from './workspace'
 import type { Session, StartBuildInput } from '../shared/types'
@@ -26,7 +26,7 @@ export function isSessionFolder(path: unknown): path is string {
   return Boolean(rel) && !rel.startsWith('..') && !isAbsolute(rel) && rel.split(sep).length === 2
 }
 
-/** Fetching can be slow on a big repo; everything else should be quick. */
+/** Fetching and pushing can be slow on a big repo; everything else should be quick. */
 const GIT_TIMEOUT_MS = 20_000
 const FETCH_TIMEOUT_MS = 120_000
 
@@ -35,7 +35,9 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
     const { stdout } = await run('git', ['-c', 'gc.auto=0', ...args], {
       cwd,
       maxBuffer: 10 * 1024 * 1024,
-      timeout: args[0] === 'fetch' ? FETCH_TIMEOUT_MS : GIT_TIMEOUT_MS
+      timeout: args[0] === 'fetch' || args[0] === 'push' ? FETCH_TIMEOUT_MS : GIT_TIMEOUT_MS,
+      // Credential helpers (e.g. `gh auth git-credential`) live outside Finder's PATH.
+      env: { ...process.env, PATH: pathEnv() }
     })
     return stdout.trim()
   } catch (err) {
@@ -48,7 +50,7 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
  * The latest main of `repo`: fetches origin and returns `origin/<default branch>`. Falls back to
  * a local `main`/`master` when the repo has no origin.
  */
-async function latestMain(repo: string): Promise<string> {
+export async function latestMain(repo: string): Promise<string> {
   const remotes = (await git(repo, 'remote')).split('\n')
   if (remotes.includes('origin')) {
     await git(repo, 'fetch', 'origin', '--prune')
