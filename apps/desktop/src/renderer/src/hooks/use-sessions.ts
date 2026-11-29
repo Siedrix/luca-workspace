@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { onPlannerDone } from '@/hooks/use-session-chat'
 import { ipcErrorMessage } from '@/lib/errors'
 import type { Session } from '../../../shared/types'
 
@@ -32,7 +33,12 @@ export function useSessions(): {
     void reload()
     const onFocus = (): void => void reload()
     window.addEventListener('focus', onFocus)
-    return () => window.removeEventListener('focus', onFocus)
+    // A turn may have linked a plan and renamed the session.
+    const offDone = onPlannerDone(() => void reload())
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      offDone()
+    }
   }, [reload])
 
   return { sessions, loading, error, reload }

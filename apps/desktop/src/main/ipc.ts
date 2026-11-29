@@ -1,7 +1,21 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { join } from 'path'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { ensureWorkspaceDb, readWorkspaceDb } from './db'
 import { loadSettings, saveSettings } from './settings'
-import { createSession, listSessions, setSessionArchived, stepSessionPhase } from './sessions'
+import {
+  planPathIn,
+  runningPlanners,
+  sendPlannerMessage,
+  stopAllPlanners,
+  stopPlanner
+} from './planner'
+import {
+  createSession,
+  getSession,
+  listSessions,
+  setSessionArchived,
+  stepSessionPhase
+} from './sessions'
 import { isDirectory, scanWorkspace } from './workspace'
 
 async function requireWorkspace(): Promise<string> {
@@ -68,4 +82,24 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('sessions:set-archived', async (_event, id, archived) =>
     setSessionArchived(await requireWorkspace(), id, archived === true)
   )
+
+  ipcMain.handle('planner:send', async (_event, sessionId, text) =>
+    sendPlannerMessage(await requireWorkspace(), sessionId, text)
+  )
+
+  ipcMain.handle('planner:stop', (_event, sessionId) => stopPlanner(String(sessionId)))
+
+  ipcMain.handle('planner:running', () => runningPlanners())
+
+  ipcMain.handle('sessions:open-plan', async (_event, sessionId) => {
+    const root = await requireWorkspace()
+    const session = await getSession(root, String(sessionId))
+    // Only ever open a file inside docs/plans, whatever the record says.
+    const plan = session?.planPath ? planPathIn(root, session.planPath) : null
+    if (!plan) throw new Error('This session has no plan yet.')
+    const error = await shell.openPath(join(root, plan))
+    if (error) throw new Error(error)
+  })
+
+  app.on('before-quit', stopAllPlanners)
 }

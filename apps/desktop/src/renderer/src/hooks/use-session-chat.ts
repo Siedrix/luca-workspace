@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useSyncExternalStore } from 'react'
+import { ipcErrorMessage } from '@/lib/errors'
+import type { PlannerEvent } from '../../../shared/types'
 
 export interface ChatMessage {
   id: string
-  role: 'user' | 'assistant'
+  /** `note` is a quiet status line from the app, e.g. "Stopped". */
+  role: 'user' | 'assistant' | 'note' | 'command'
   text: string
   createdAt: string
 }
@@ -11,7 +14,8 @@ const key = (sessionId: string): string => `session-chat:${sessionId}`
 
 /**
  * Planning chat history lives in localStorage per session (as in Raven), not in
- * `.workspace.json`. A cleared profile loses the conversation; the session record survives.
+ * `.workspace.json`. A cleared profile loses the conversation; the session record and Claude
+ * Code's own transcript survive.
  */
 export function readChat(sessionId: string): ChatMessage[] {
   try {
@@ -36,27 +40,99 @@ export function appendChat(
   } catch {
     // Storage full or blocked: the message is lost, but the session still works.
   }
+  notify()
+}
+
+// ---- Live planner state, shared by every view -------------------------------------------
+
+interface Live {
+  running: boolean
+  activity: string | null
+  error: string | null
+}
+
+const IDLE: Live = { running: false, activity: null, error: null }
+const live = new Map<string, Live>()
+const listeners = new Set<() => void>()
+const doneListeners = new Set<(event: PlannerEvent) => void>()
+let version = 0
+let subscribed = false
+
+function notify(): void {
+  version++
+  for (const listener of listeners) listener()
+}
+
+function setLive(sessionId: string, patch: Partial<Live>): void {
+  live.set(sessionId, { ...(live.get(sessionId) ?? IDLE), ...patch })
+  notify()
+}
+
+/**
+ * One app-wide subscription. Each event names its session, so a reply that finishes after you
+ * switch sessions still lands in the right chat.
+ */
+function ensureSubscribed(): void {
+  if (subscribed) return
+  subscribed = true
+  window.api.onPlannerEvent((event) => {
+    if (event.kind === 'text') {
+      appendChat(event.sessionId, { role: 'assistant', text: event.text })
+    } else if (event.kind === 'command') {
+      appendChat(event.sessionId, { role: 'command', text: event.text })
+    } else if (event.kind === 'activity') {
+      setLive(event.sessionId, { running: true, activity: event.text })
+    } else {
+      if (event.stopped)
+        appendChat(event.sessionId, { role: 'note', text: 'You stopped this reply.' })
+      setLive(event.sessionId, { running: false, activity: null, error: event.error })
+      for (const listener of doneListeners) listener(event)
+    }
+  })
+  // Turns started before this page loaded (e.g. after a reload) are still running.
+  void window.api.runningPlanners().then((ids) => {
+    for (const id of ids) setLive(id, { running: true })
+  })
+}
+
+/** Called when any planner turn ends, e.g. to re-read sessions after a plan was linked. */
+export function onPlannerDone(listener: (event: PlannerEvent) => void): () => void {
+  ensureSubscribed()
+  doneListeners.add(listener)
+  return () => doneListeners.delete(listener)
+}
+
+function subscribe(listener: () => void): () => void {
+  ensureSubscribed()
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** Sends `text` to the session's planner. The user message is saved first. */
+export async function sendToPlanner(sessionId: string, text: string): Promise<void> {
+  appendChat(sessionId, { role: 'user', text })
+  setLive(sessionId, { running: true, activity: null, error: null })
+  try {
+    await window.api.sendPlannerMessage(sessionId, text)
+  } catch (err) {
+    setLive(sessionId, { running: false, error: ipcErrorMessage(err) })
+  }
 }
 
 export function useSessionChat(sessionId: string): {
   messages: ChatMessage[]
-  send: (text: string) => void
+  running: boolean
+  activity: string | null
+  error: string | null
+  send: (text: string) => Promise<void>
+  stop: () => void
 } {
-  const [state, setState] = useState(() => ({ sessionId, messages: readChat(sessionId) }))
+  // `version` changes on every chat or live update; the reads below are cheap.
+  useSyncExternalStore(subscribe, () => version)
+  const state = live.get(sessionId) ?? IDLE
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reload when the session changes
-    setState({ sessionId, messages: readChat(sessionId) })
-  }, [sessionId])
+  const send = useCallback((text: string) => sendToPlanner(sessionId, text), [sessionId])
+  const stop = useCallback(() => void window.api.stopPlanner(sessionId), [sessionId])
 
-  const send = useCallback(
-    (text: string) => {
-      appendChat(sessionId, { role: 'user', text })
-      setState({ sessionId, messages: readChat(sessionId) })
-    },
-    [sessionId]
-  )
-
-  const messages = state.sessionId === sessionId ? state.messages : readChat(sessionId)
-  return { messages, send }
+  return { messages: readChat(sessionId), ...state, send, stop }
 }

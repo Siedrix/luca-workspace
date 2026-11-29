@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { AppApi } from '../shared/types'
+import type { AppApi, PlannerEvent } from '../shared/types'
 
 const api: AppApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -11,7 +11,16 @@ const api: AppApi = {
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   createSession: (input) => ipcRenderer.invoke('sessions:create', input),
   stepSessionPhase: (step) => ipcRenderer.invoke('sessions:step-phase', step),
-  setSessionArchived: (id, archived) => ipcRenderer.invoke('sessions:set-archived', id, archived)
+  setSessionArchived: (id, archived) => ipcRenderer.invoke('sessions:set-archived', id, archived),
+  sendPlannerMessage: (sessionId, text) => ipcRenderer.invoke('planner:send', sessionId, text),
+  stopPlanner: (sessionId) => ipcRenderer.invoke('planner:stop', sessionId),
+  runningPlanners: () => ipcRenderer.invoke('planner:running'),
+  onPlannerEvent: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: PlannerEvent): void => listener(data)
+    ipcRenderer.on('planner:event', handler)
+    return () => ipcRenderer.removeListener('planner:event', handler)
+  },
+  openPlan: (sessionId) => ipcRenderer.invoke('sessions:open-plan', sessionId)
 }
 
 if (process.contextIsolated) {

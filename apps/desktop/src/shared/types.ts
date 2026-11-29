@@ -52,8 +52,13 @@ export interface Session {
   branch: string
   /** Absolute folder of the session's git worktree, once it has one. Cleared on `moved`. */
   worktree: string | null
-  /** The first `docs/roadmap/*.md` the planning chat wrote. Required to leave `planning`. */
+  /** The first `docs/plans/*.md` the planner wrote, relative to the work folder. Required to leave `planning`. */
   planPath: string | null
+  /**
+   * When the planner's Claude Code conversation (id = the session id) was first started, so later
+   * turns use `--resume`. Missing on records written before the planner existed.
+   */
+  plannerStartedAt?: string | null
   /** Claude Code session id the builder runs under. Set by the phase step. */
   builderSessionId: string | null
   /** Soft delete. Archived sessions can't change phase. */
@@ -74,6 +79,21 @@ export interface SessionPhaseStep {
   to: SessionPhase
   builderSessionId?: string
 }
+
+/** Streamed from the planner's Claude Code process to the renderer, tagged with its session. */
+export type PlannerEvent =
+  | { sessionId: string; kind: 'text'; text: string }
+  | { sessionId: string; kind: 'activity'; text: string }
+  /** A shell command the planner ran; kept in the chat for review. */
+  | { sessionId: string; kind: 'command'; text: string }
+  | {
+      sessionId: string
+      kind: 'done'
+      error: string | null
+      planPath: string | null
+      /** The user pressed Stop; not an error. */
+      stopped: boolean
+    }
 
 export interface AppApi {
   getSettings: () => Promise<AppSettings>
@@ -96,4 +116,14 @@ export interface AppApi {
   stepSessionPhase: (step: SessionPhaseStep) => Promise<Session>
   /** Archives (`true`) or restores (`false`) a session. */
   setSessionArchived: (id: string, archived: boolean) => Promise<Session>
+  /** Starts a planner turn for a `planning` session. Replies arrive through `onPlannerEvent`. */
+  sendPlannerMessage: (sessionId: string, text: string) => Promise<void>
+  /** Stops the running planner turn, if any. */
+  stopPlanner: (sessionId: string) => Promise<void>
+  /** Session ids with a planner turn running right now. */
+  runningPlanners: () => Promise<string[]>
+  /** Subscribes to planner events for every session. Returns an unsubscribe function. */
+  onPlannerEvent: (listener: (event: PlannerEvent) => void) => () => void
+  /** Opens the session's plan in the default Markdown app. */
+  openPlan: (sessionId: string) => Promise<void>
 }

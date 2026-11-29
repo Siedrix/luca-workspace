@@ -46,6 +46,7 @@ export async function createSession(root: string, input: CreateSessionInput): Pr
     branch: `session/${id.slice(0, 8)}`,
     worktree: null,
     planPath: null,
+    plannerStartedAt: null,
     builderSessionId: null,
     archivedAt: null,
     phaseChangedAt: now,
@@ -109,6 +110,32 @@ export async function setSessionArchived(
     if (!current) throw new Error('Session not found.')
     const now = new Date().toISOString()
     const next: Session = { ...current, archivedAt: archived ? now : null, updatedAt: now }
+    result = next
+    return { ...db, sessions: { ...db.sessions, [id]: next } }
+  })
+  return result!
+}
+
+export async function getSession(root: string, id: string): Promise<Session | null> {
+  const db = await readWorkspaceDb(root)
+  return db.sessions?.[id] ?? null
+}
+
+/**
+ * Main-process-only update for fields the renderer must never set directly (review finding 5).
+ * `fn` sees the current record inside the queued write and returns the fields to change.
+ */
+export async function patchSession(
+  root: string,
+  id: string,
+  fn: (current: Session) => Partial<Pick<Session, 'title' | 'planPath' | 'plannerStartedAt'>>
+): Promise<Session> {
+  let result: Session | undefined
+  await updateWorkspaceDb(root, (db) => {
+    const current = db.sessions?.[id]
+    if (!current) throw new Error('Session not found.')
+    const changes = fn(current)
+    const next: Session = { ...current, ...changes, updatedAt: new Date().toISOString() }
     result = next
     return { ...db, sessions: { ...db.sessions, [id]: next } }
   })

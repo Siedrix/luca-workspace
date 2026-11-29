@@ -3,7 +3,7 @@ import { Sparkles } from 'lucide-react'
 import { Composer } from '@/components/sessions/composer'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
-import { appendChat } from '@/hooks/use-session-chat'
+import { sendToPlanner } from '@/hooks/use-session-chat'
 import { useSessions } from '@/hooks/use-sessions'
 import { ipcErrorMessage } from '@/lib/errors'
 import type { Session } from '../../../shared/types'
@@ -72,7 +72,7 @@ function NewSession({
     setError(null)
     try {
       const session = await window.api.createSession({ title: titleFrom(text) })
-      appendChat(session.id, { role: 'user', text })
+      void sendToPlanner(session.id, text)
       await onCreated(session)
     } catch (err) {
       setError(ipcErrorMessage(err))
