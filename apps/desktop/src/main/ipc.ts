@@ -1,7 +1,14 @@
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import { ensureWorkspaceDb, readWorkspaceDb } from './db'
 import { loadSettings, saveSettings } from './settings'
+import { createSession, listSessions, setSessionArchived, stepSessionPhase } from './sessions'
 import { isDirectory, scanWorkspace } from './workspace'
+
+async function requireWorkspace(): Promise<string> {
+  const { workspacePath } = await loadSettings()
+  if (!workspacePath) throw new Error('No work folder has been chosen yet.')
+  return workspacePath
+}
 
 export function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => loadSettings())
@@ -46,9 +53,19 @@ export function registerIpcHandlers(): void {
     return scanWorkspace(path)
   })
 
-  ipcMain.handle('db:read', async () => {
-    const { workspacePath } = await loadSettings()
-    if (!workspacePath) throw new Error('No work folder has been chosen yet.')
-    return readWorkspaceDb(workspacePath)
-  })
+  ipcMain.handle('db:read', async () => readWorkspaceDb(await requireWorkspace()))
+
+  ipcMain.handle('sessions:list', async () => listSessions(await requireWorkspace()))
+
+  ipcMain.handle('sessions:create', async (_event, input) =>
+    createSession(await requireWorkspace(), input)
+  )
+
+  ipcMain.handle('sessions:step-phase', async (_event, step) =>
+    stepSessionPhase(await requireWorkspace(), step)
+  )
+
+  ipcMain.handle('sessions:set-archived', async (_event, id, archived) =>
+    setSessionArchived(await requireWorkspace(), id, archived === true)
+  )
 }

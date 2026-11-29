@@ -7,7 +7,11 @@ const api: AppApi = {
   pickFolder: () => ipcRenderer.invoke('workspace:pick-folder'),
   setWorkspacePath: (path) => ipcRenderer.invoke('settings:set-workspace', path),
   scanWorkspace: (path) => ipcRenderer.invoke('workspace:scan', path),
-  readWorkspaceDb: () => ipcRenderer.invoke('db:read')
+  readWorkspaceDb: () => ipcRenderer.invoke('db:read'),
+  listSessions: () => ipcRenderer.invoke('sessions:list'),
+  createSession: (input) => ipcRenderer.invoke('sessions:create', input),
+  stepSessionPhase: (step) => ipcRenderer.invoke('sessions:step-phase', step),
+  setSessionArchived: (id, archived) => ipcRenderer.invoke('sessions:set-archived', id, archived)
 }
 
 if (process.contextIsolated) {
