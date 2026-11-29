@@ -1,7 +1,29 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { join } from 'path'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { ensureWorkspaceDb, readWorkspaceDb } from './db'
 import { loadSettings, saveSettings } from './settings'
+import {
+  planPathIn,
+  readPlan,
+  runningPlanners,
+  sendPlannerMessage,
+  stopAllPlanners,
+  stopPlanner
+} from './planner'
+import {
+  createSession,
+  getSession,
+  listSessions,
+  setSessionArchived,
+  stepSessionPhase
+} from './sessions'
 import { isDirectory, scanWorkspace } from './workspace'
+
+async function requireWorkspace(): Promise<string> {
+  const { workspacePath } = await loadSettings()
+  if (!workspacePath) throw new Error('No work folder has been chosen yet.')
+  return workspacePath
+}
 
 export function registerIpcHandlers(): void {
   ipcMain.handle('settings:get', () => loadSettings())
@@ -46,9 +68,50 @@ export function registerIpcHandlers(): void {
     return scanWorkspace(path)
   })
 
-  ipcMain.handle('db:read', async () => {
-    const { workspacePath } = await loadSettings()
-    if (!workspacePath) throw new Error('No work folder has been chosen yet.')
-    return readWorkspaceDb(workspacePath)
+  ipcMain.handle('db:read', async () => readWorkspaceDb(await requireWorkspace()))
+
+  ipcMain.handle('sessions:list', async () => listSessions(await requireWorkspace()))
+
+  ipcMain.handle('sessions:create', async (_event, input) =>
+    createSession(await requireWorkspace(), input)
+  )
+
+  ipcMain.handle('sessions:step-phase', async (_event, step) =>
+    stepSessionPhase(await requireWorkspace(), step)
+  )
+
+  ipcMain.handle('sessions:set-archived', async (_event, id, archived) =>
+    setSessionArchived(await requireWorkspace(), id, archived === true)
+  )
+
+  ipcMain.handle('planner:send', async (_event, sessionId, text) =>
+    sendPlannerMessage(await requireWorkspace(), sessionId, text)
+  )
+
+  ipcMain.handle('planner:stop', (_event, sessionId) => stopPlanner(String(sessionId)))
+
+  ipcMain.handle('planner:running', () => runningPlanners())
+
+  /** The session's own plan, or another file in docs/plans when `path` is given. */
+  const planFor = async (sessionId: unknown, path: unknown): Promise<[string, string | null]> => {
+    const root = await requireWorkspace()
+    const session = await getSession(root, String(sessionId))
+    const wanted = typeof path === 'string' ? path : session?.planPath
+    // Only ever touch a file inside docs/plans, whatever the record or caller says.
+    return [root, wanted ? planPathIn(root, wanted) : null]
+  }
+
+  ipcMain.handle('sessions:open-plan', async (_event, sessionId, path) => {
+    const [root, plan] = await planFor(sessionId, path)
+    if (!plan) throw new Error('This session has no plan yet.')
+    const error = await shell.openPath(join(root, plan))
+    if (error) throw new Error(error)
   })
+
+  ipcMain.handle('sessions:read-plan', async (_event, sessionId, path) => {
+    const [root, plan] = await planFor(sessionId, path)
+    return plan ? readPlan(root, plan) : null
+  })
+
+  app.on('before-quit', stopAllPlanners)
 }

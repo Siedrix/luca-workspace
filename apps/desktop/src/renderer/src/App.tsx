@@ -1,14 +1,27 @@
 import { useEffect, useState } from 'react'
-import { Home } from '@/pages/home'
+import { TopBar, type Section } from '@/components/top-bar'
 import { Onboarding } from '@/pages/onboarding'
+import { Repos } from '@/pages/repos'
+import { Sessions } from '@/pages/sessions'
 import { Settings } from '@/pages/settings'
 import type { AppSettings } from '../../shared/types'
 
-type View = 'home' | 'settings'
+type View = Section | 'settings'
+
+const SECTION_KEY = 'section'
+
+function initialSection(): Section {
+  try {
+    return localStorage.getItem(SECTION_KEY) === 'repos' ? 'repos' : 'sessions'
+  } catch {
+    return 'sessions'
+  }
+}
 
 function App(): React.JSX.Element | null {
   const [settings, setSettings] = useState<AppSettings | null>(null)
-  const [view, setView] = useState<View>('home')
+  const [section, setSection] = useState<Section>(initialSection)
+  const [view, setView] = useState<View>(section)
 
   useEffect(() => {
     window.api.getSettings().then(setSettings)
@@ -27,14 +40,39 @@ function App(): React.JSX.Element | null {
         settings={settings}
         onSaved={(next) => {
           setSettings(next)
-          setView('home')
+          setView(section)
         }}
-        onClose={() => setView('home')}
+        onClose={() => setView(section)}
       />
     )
   }
 
-  return <Home workspacePath={settings.workspacePath} onOpenSettings={() => setView('settings')} />
+  const changeSection = (next: Section): void => {
+    setSection(next)
+    setView(next)
+    try {
+      localStorage.setItem(SECTION_KEY, next)
+    } catch {
+      // Remembering the section is a convenience; ignore storage failures.
+    }
+  }
+
+  return (
+    <main className="flex h-screen flex-col">
+      <TopBar
+        section={section}
+        onSectionChange={changeSection}
+        workspacePath={settings.workspacePath}
+        onOpenSettings={() => setView('settings')}
+      />
+      {/* Keyed on the folder so switching work folders starts each section fresh. */}
+      {section === 'sessions' ? (
+        <Sessions key={settings.workspacePath} />
+      ) : (
+        <Repos key={settings.workspacePath} workspacePath={settings.workspacePath} />
+      )}
+    </main>
+  )
 }
 
 export default App
