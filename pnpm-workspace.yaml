@@ -3,4 +3,5 @@ packages:
   - "packages/*"
 
 allowBuilds:
+  node-pty: true
   electron-winstaller: false

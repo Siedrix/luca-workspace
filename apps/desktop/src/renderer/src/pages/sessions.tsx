@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { Composer } from '@/components/sessions/composer'
+import { SessionBuild } from '@/components/sessions/session-build'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
 import { sendToPlanner } from '@/hooks/use-session-chat'
@@ -46,8 +47,10 @@ export function Sessions(): React.JSX.Element {
         onToggleArchived={() => setShowArchived((v) => !v)}
         onArchive={setArchived}
       />
-      {selected ? (
-        <SessionChat session={selected} />
+      {selected?.phase === 'planning' ? (
+        <SessionChat session={selected} onChanged={reload} />
+      ) : selected ? (
+        <SessionBuild session={selected} onChanged={reload} />
       ) : (
         <NewSession
           onCreated={async (session) => {

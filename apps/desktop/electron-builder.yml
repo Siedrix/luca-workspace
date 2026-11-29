@@ -11,6 +11,8 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
+  # node-pty's native module and spawn-helper must be real files to load and execute.
+  - node_modules/node-pty/**
 win:
   executableName: desktop
 nsis:
