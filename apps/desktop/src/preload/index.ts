@@ -40,7 +40,15 @@ const api: AppApi = {
     return () => ipcRenderer.removeListener('terminal:event', handler)
   },
   openPlan: (sessionId, path) => ipcRenderer.invoke('sessions:open-plan', sessionId, path),
-  readPlan: (sessionId, path) => ipcRenderer.invoke('sessions:read-plan', sessionId, path)
+  readPlan: (sessionId, path) => ipcRenderer.invoke('sessions:read-plan', sessionId, path),
+  linearStatus: () => ipcRenderer.invoke('linear:status'),
+  setLinearApiKey: (key) => ipcRenderer.invoke('linear:set-key', key),
+  clearLinearApiKey: () => ipcRenderer.invoke('linear:clear-key'),
+  listLinearTeams: () => ipcRenderer.invoke('linear:teams'),
+  listLinearInitiatives: (query) => ipcRenderer.invoke('linear:initiatives', query),
+  getLinearInitiative: (id) => ipcRenderer.invoke('linear:initiative', id),
+  getLinearProject: (id) => ipcRenderer.invoke('linear:project', id),
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
 }
 
 if (process.contextIsolated) {

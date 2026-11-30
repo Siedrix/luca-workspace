@@ -188,6 +188,108 @@ export interface BuilderTerminalOpen {
   running: boolean
 }
 
+/** Whether a Linear API key is stored, and whose it is. */
+export type LinearStatus =
+  | { connected: false }
+  | {
+      connected: true
+      /** `env` when the key comes from LINEAR_API_KEY (e.g. apps/desktop/.env), so it can't be disconnected here. */
+      source: 'env' | 'keychain'
+      user: string
+      email: string
+      organization: string
+      urlKey: string
+    }
+
+export interface LinearTeam {
+  id: string
+  name: string
+  key: string
+  color: string | null
+  icon: string | null
+}
+
+export type LinearInitiativeStatus = 'Proposed' | 'Planned' | 'Active' | 'Completed' | 'Canceled'
+
+export interface LinearUser {
+  id: string
+  name: string
+  displayName: string
+  avatarUrl: string | null
+}
+
+/** One row of the Linear home: an initiative with its project counts. */
+export interface LinearInitiative {
+  id: string
+  name: string
+  description: string | null
+  icon: string | null
+  color: string | null
+  url: string
+  status: LinearInitiativeStatus
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+  priority: number
+  health: 'onTrack' | 'atRisk' | 'offTrack' | null
+  /** `YYYY-MM-DD`, or a coarser form such as `2026-Q4`. */
+  targetDate: string | null
+  owner: LinearUser | null
+  leadTeam: LinearTeam | null
+  /** Projects not canceled. */
+  projectCount: number
+  completedProjectCount: number
+  /** Projects in a started state. */
+  activeProjectCount: number
+}
+
+export type LinearHealth = 'onTrack' | 'atRisk' | 'offTrack'
+
+/** A project as listed under an initiative. */
+export interface LinearProject {
+  id: string
+  name: string
+  /** One-line summary. The long description is `content` on the detail. */
+  description: string | null
+  icon: string | null
+  color: string | null
+  url: string
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+  priority: number
+  health: LinearHealth | null
+  /** 0 to 1. */
+  progress: number
+  startDate: string | null
+  targetDate: string | null
+  /** `type` is backlog, planned, started, paused, completed or canceled; `name` is the team's label. */
+  status: { name: string; type: string; color: string } | null
+  lead: LinearUser | null
+}
+
+export interface LinearInitiativeDetail extends LinearInitiative {
+  /** The initiative's long description, as markdown. */
+  content: string | null
+  projects: LinearProject[]
+}
+
+export interface LinearProjectDetail extends LinearProject {
+  /** The project's long description, as markdown. */
+  content: string | null
+  teams: LinearTeam[]
+  initiatives: { id: string; name: string }[]
+  milestones: { id: string; name: string; targetDate: string | null; progress: number }[]
+  lastUpdate: {
+    body: string
+    health: LinearHealth | null
+    createdAt: string
+    author: string | null
+  } | null
+}
+
+export interface LinearInitiativesQuery {
+  leadTeamId?: string | null
+  /** Empty or missing means every status. */
+  statuses?: LinearInitiativeStatus[] | null
+}
+
 export interface AppApi {
   getSettings: () => Promise<AppSettings>
   /** Opens the native folder picker. Resolves to the chosen path, or null if cancelled. */
@@ -261,4 +363,17 @@ export interface AppApi {
   openPlan: (sessionId: string, path?: string) => Promise<void>
   /** Reads a plan from docs/plans (the session's own plan when `path` is omitted). */
   readPlan: (sessionId: string, path?: string) => Promise<{ path: string; content: string } | null>
+  /** Whether a Linear API key is stored; checks it against Linear when one is. */
+  linearStatus: () => Promise<LinearStatus>
+  /** Validates the key with Linear, then stores it encrypted. */
+  setLinearApiKey: (key: string) => Promise<LinearStatus>
+  clearLinearApiKey: () => Promise<LinearStatus>
+  listLinearTeams: () => Promise<LinearTeam[]>
+  listLinearInitiatives: (query: LinearInitiativesQuery) => Promise<LinearInitiative[]>
+  /** One initiative with its long description and its projects. */
+  getLinearInitiative: (id: string) => Promise<LinearInitiativeDetail>
+  /** One project with its long description, milestones and latest update. */
+  getLinearProject: (id: string) => Promise<LinearProjectDetail>
+  /** Opens an https link in the default browser. */
+  openExternal: (url: string) => Promise<void>
 }
