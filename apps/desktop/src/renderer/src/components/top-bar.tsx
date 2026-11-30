@@ -1,13 +1,14 @@
-import { FolderGit2, Settings as SettingsIcon, Workflow } from 'lucide-react'
+import { FolderGit2, LayoutList, Settings as SettingsIcon, Workflow } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { dragRegion, noDragRegion, trafficLightGutter } from '@/lib/window-chrome'
 
-export type Section = 'sessions' | 'repos'
+export type Section = 'sessions' | 'repos' | 'linear'
 
 const SECTIONS: { id: Section; label: string; icon: typeof Workflow }[] = [
   { id: 'sessions', label: 'Sessions', icon: Workflow },
-  { id: 'repos', label: 'Repos', icon: FolderGit2 }
+  { id: 'repos', label: 'Repos', icon: FolderGit2 },
+  { id: 'linear', label: 'Linear', icon: LayoutList }
 ]
 
 interface TopBarProps {

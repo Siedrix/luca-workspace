@@ -1,0 +1,397 @@
+import { app, safeStorage } from 'electron'
+import { mkdir, readFile, rename, rm, writeFile } from 'fs/promises'
+import { dirname, join } from 'path'
+import type {
+  LinearInitiative,
+  LinearInitiativeDetail,
+  LinearProject,
+  LinearProjectDetail,
+  LinearInitiativeStatus,
+  LinearStatus,
+  LinearTeam
+} from '../shared/types'
+
+const ENDPOINT = 'https://api.linear.app/graphql'
+
+/**
+ * The API key lives in its own file, encrypted with the OS keychain, never in settings.json and
+ * never sent to the renderer.
+ */
+function keyFile(): string {
+  return join(app.getPath('userData'), 'linear.key')
+}
+
+/**
+ * In development, `LINEAR_API_KEY` from `apps/desktop/.env` (see `.env.sample`) wins over a key
+ * pasted in the app. Packaged builds never read `.env`, only the real environment.
+ */
+let envLoaded = false
+function envKey(): string | null {
+  if (!envLoaded) {
+    envLoaded = true
+    if (!app.isPackaged) {
+      try {
+        process.loadEnvFile(join(app.getAppPath(), '.env'))
+      } catch {
+        // No .env file; fine.
+      }
+    }
+  }
+  return process.env.LINEAR_API_KEY?.trim() || null
+}
+
+async function readKey(): Promise<string | null> {
+  const fromEnv = envKey()
+  if (fromEnv) return fromEnv
+  try {
+    const raw = await readFile(keyFile())
+    return safeStorage.decryptString(raw)
+  } catch {
+    return null
+  }
+}
+
+async function writeKey(key: string): Promise<void> {
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error("This computer's keychain isn't available, so the key can't be stored safely.")
+  }
+  const file = keyFile()
+  await mkdir(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp`
+  await writeFile(tmp, safeStorage.encryptString(key), { mode: 0o600 })
+  await rename(tmp, file)
+}
+
+async function gql<T>(key: string, query: string, variables?: Record<string, unknown>): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(ENDPOINT, {
+      method: 'POST',
+      // Personal API keys go in the header as-is, without "Bearer".
+      headers: { 'Content-Type': 'application/json', Authorization: key },
+      body: JSON.stringify({ query, variables })
+    })
+  } catch (err) {
+    throw new Error("Couldn't reach Linear. Check your connection.", { cause: err })
+  }
+  const body = (await res.json().catch(() => null)) as {
+    data?: T
+    errors?: { message: string; extensions?: { code?: string } }[]
+  } | null
+  if (
+    res.status === 401 ||
+    body?.errors?.some((e) => e.extensions?.code === 'AUTHENTICATION_ERROR')
+  ) {
+    throw new Error(
+      'Linear rejected the API key. Create a new one in Linear → Settings → Security & access.'
+    )
+  }
+  if (body?.errors?.length) throw new Error(`Linear: ${body.errors[0].message}`)
+  if (!res.ok || !body?.data) throw new Error(`Linear answered ${res.status}.`)
+  return body.data
+}
+
+async function requireKey(): Promise<string> {
+  const key = await readKey()
+  if (!key) throw new Error('Linear is not connected.')
+  return key
+}
+
+const VIEWER = /* GraphQL */ `
+  query Viewer {
+    viewer {
+      name
+      email
+    }
+    organization {
+      name
+      urlKey
+    }
+  }
+`
+
+interface ViewerData {
+  viewer: { name: string; email: string }
+  organization: { name: string; urlKey: string }
+}
+
+function toStatus(data: ViewerData, source: 'env' | 'keychain'): LinearStatus {
+  return {
+    connected: true,
+    source,
+    user: data.viewer.name,
+    email: data.viewer.email,
+    organization: data.organization.name,
+    urlKey: data.organization.urlKey
+  }
+}
+
+export async function linearStatus(): Promise<LinearStatus> {
+  const key = await readKey()
+  if (!key) return { connected: false }
+  return toStatus(await gql<ViewerData>(key, VIEWER), envKey() ? 'env' : 'keychain')
+}
+
+/** Checks the key against Linear before storing it, so a bad key is never saved. */
+export async function setLinearApiKey(key: unknown): Promise<LinearStatus> {
+  const trimmed = typeof key === 'string' ? key.trim() : ''
+  if (!trimmed) throw new Error('Paste a Linear API key.')
+  const status = toStatus(await gql<ViewerData>(trimmed, VIEWER), 'keychain')
+  await writeKey(trimmed)
+  return status
+}
+
+export async function clearLinearApiKey(): Promise<LinearStatus> {
+  await rm(keyFile(), { force: true })
+  return linearStatus()
+}
+
+export async function listLinearTeams(): Promise<LinearTeam[]> {
+  const data = await gql<{ teams: { nodes: LinearTeam[] } }>(
+    await requireKey(),
+    /* GraphQL */ `
+      query Teams {
+        teams(first: 100) {
+          nodes {
+            id
+            name
+            key
+            color
+            icon
+          }
+        }
+      }
+    `
+  )
+  return data.teams.nodes.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+const INITIATIVES = /* GraphQL */ `
+  # Sizes stay small: Linear rejects a query whose possible nodes (initiatives x projects) exceed
+  # its complexity limit ("Query too complex").
+  query Initiatives($filter: InitiativeFilter, $after: String) {
+    initiatives(first: 25, after: $after, filter: $filter) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+      nodes {
+        id
+        name
+        description
+        icon
+        color
+        url
+        status
+        priority
+        health
+        targetDate
+        sortOrder
+        owner {
+          id
+          name
+          displayName
+          avatarUrl
+        }
+        leadTeam {
+          id
+          name
+          key
+          color
+          icon
+        }
+        projects(first: 50) {
+          nodes {
+            id
+            status {
+              type
+            }
+          }
+        }
+      }
+    }
+  }
+`
+
+interface InitiativeNode {
+  id: string
+  name: string
+  description: string | null
+  icon: string | null
+  color: string | null
+  url: string
+  status: LinearInitiativeStatus
+  priority: number
+  health: LinearInitiative['health']
+  targetDate: string | null
+  sortOrder: number
+  owner: LinearInitiative['owner']
+  leadTeam: LinearTeam | null
+  projects: { nodes: { id: string; status: { type: string } | null }[] }
+}
+
+function toInitiative(n: InitiativeNode): LinearInitiative {
+  const projects = n.projects.nodes
+  const type = (p: (typeof projects)[number]): string => p.status?.type ?? ''
+  return {
+    id: n.id,
+    name: n.name,
+    description: n.description,
+    icon: n.icon,
+    color: n.color,
+    url: n.url,
+    status: n.status,
+    priority: n.priority,
+    health: n.health,
+    targetDate: n.targetDate,
+    owner: n.owner,
+    leadTeam: n.leadTeam,
+    projectCount: projects.filter((p) => type(p) !== 'canceled').length,
+    completedProjectCount: projects.filter((p) => type(p) === 'completed').length,
+    activeProjectCount: projects.filter((p) => type(p) === 'started').length
+  }
+}
+
+export async function listLinearInitiatives(input: unknown): Promise<LinearInitiative[]> {
+  const { leadTeamId, statuses } = (input ?? {}) as {
+    leadTeamId?: string | null
+    statuses?: LinearInitiativeStatus[] | null
+  }
+  const filter: Record<string, unknown> = {}
+  if (typeof leadTeamId === 'string' && leadTeamId) filter.leadTeam = { id: { eq: leadTeamId } }
+  if (Array.isArray(statuses) && statuses.length) filter.status = { in: statuses }
+
+  const key = await requireKey()
+  const nodes: InitiativeNode[] = []
+  let after: string | null = null
+  // A handful of pages at most; stop there so a huge workspace can't hang the view.
+  for (let page = 0; page < 10; page++) {
+    const data: {
+      initiatives: {
+        pageInfo: { hasNextPage: boolean; endCursor: string }
+        nodes: InitiativeNode[]
+      }
+    } = await gql(key, INITIATIVES, { filter, after })
+    nodes.push(...data.initiatives.nodes)
+    if (!data.initiatives.pageInfo.hasNextPage) break
+    after = data.initiatives.pageInfo.endCursor
+  }
+
+  return nodes.sort((a, b) => a.sortOrder - b.sortOrder).map(toInitiative)
+}
+
+const USER = 'id name displayName avatarUrl'
+const TEAM = 'id name key color icon'
+
+/** The fields a project row needs, shared by the initiative detail and the project detail. */
+const PROJECT_FIELDS = `
+  id
+  name
+  description
+  icon
+  color
+  url
+  priority
+  health
+  progress
+  startDate
+  targetDate
+  status { name type color }
+  lead { ${USER} }
+`
+
+function requireId(id: unknown): string {
+  if (typeof id !== 'string' || !id) throw new Error('Missing id.')
+  return id
+}
+
+export async function getLinearInitiative(id: unknown): Promise<LinearInitiativeDetail> {
+  const data = await gql<{
+    initiative: InitiativeNode & {
+      content: string | null
+      projects: { nodes: (LinearProject & { status: LinearProject['status'] })[] }
+    }
+  }>(
+    await requireKey(),
+    `query Initiative($id: String!) {
+      initiative(id: $id) {
+        id name description icon color url status priority health targetDate sortOrder content
+        owner { ${USER} }
+        leadTeam { ${TEAM} }
+        projects(first: 100) { nodes { ${PROJECT_FIELDS} } }
+      }
+    }`,
+    { id: requireId(id) }
+  )
+  const n = data.initiative
+  return {
+    ...toInitiative(n),
+    content: n.content,
+    projects: [...n.projects.nodes].sort(byProjectStatus)
+  }
+}
+
+/** In progress first, then planned, backlog, paused, completed, canceled; then by name. */
+const STATUS_ORDER = ['started', 'planned', 'backlog', 'paused', 'completed', 'canceled']
+function byProjectStatus(a: LinearProject, b: LinearProject): number {
+  const rank = (p: LinearProject): number => {
+    const i = STATUS_ORDER.indexOf(p.status?.type ?? '')
+    return i === -1 ? STATUS_ORDER.length : i
+  }
+  return rank(a) - rank(b) || a.name.localeCompare(b.name)
+}
+
+export async function getLinearProject(id: unknown): Promise<LinearProjectDetail> {
+  const data = await gql<{
+    project: LinearProject & {
+      content: string | null
+      teams: { nodes: LinearTeam[] }
+      initiatives: { nodes: { id: string; name: string }[] }
+      projectMilestones: {
+        nodes: {
+          id: string
+          name: string
+          targetDate: string | null
+          progress: number
+          sortOrder: number
+        }[]
+      }
+      lastUpdate: {
+        body: string
+        health: LinearProjectDetail['health']
+        createdAt: string
+        user: { name: string } | null
+      } | null
+    }
+  }>(
+    await requireKey(),
+    `query Project($id: String!) {
+      project(id: $id) {
+        ${PROJECT_FIELDS}
+        content
+        teams(first: 10) { nodes { ${TEAM} } }
+        initiatives(first: 10) { nodes { id name } }
+        projectMilestones(first: 50) { nodes { id name targetDate progress sortOrder } }
+        lastUpdate { body health createdAt user { name } }
+      }
+    }`,
+    { id: requireId(id) }
+  )
+  const p = data.project
+  return {
+    ...p,
+    teams: p.teams.nodes,
+    initiatives: p.initiatives.nodes,
+    milestones: [...p.projectMilestones.nodes]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map(({ id, name, targetDate, progress }) => ({ id, name, targetDate, progress })),
+    lastUpdate: p.lastUpdate
+      ? {
+          body: p.lastUpdate.body,
+          health: p.lastUpdate.health,
+          createdAt: p.lastUpdate.createdAt,
+          author: p.lastUpdate.user?.name ?? null
+        }
+      : null
+  }
+}
