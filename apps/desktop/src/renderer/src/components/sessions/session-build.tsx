@@ -25,6 +25,7 @@ import { MergedBadge, PhaseBadge } from './phase'
 import { OpenPr } from './open-pr'
 import { PlanPanel } from './plan-panel'
 import { PushToEnv } from './push-to-env'
+import { SessionMenu } from './session-menu'
 
 /** `PR #123` from a GitHub pull request URL, or just `PR`. */
 function prLabel(url: string): string {
@@ -39,11 +40,14 @@ function prLabel(url: string): string {
  */
 export function SessionBuild({
   session,
-  onChanged
+  onChanged,
+  onArchive
 }: {
   session: Session
   /** Re-reads sessions, e.g. after a move. */
   onChanged: () => Promise<void>
+  /** Archives or restores this session. */
+  onArchive: (archived: boolean) => Promise<void> | void
 }): React.JSX.Element {
   const [panel, setPanel] = useState<'plan' | 'changes' | null>(session.planPath ? 'plan' : null)
   const active = !session.archivedAt
@@ -197,6 +201,7 @@ export function SessionBuild({
             </button>
           </div>
           <PhaseBadge phase={session.phase} />
+          <SessionMenu session={session} onArchive={(archived) => void onArchive(archived)} />
         </div>
       </header>
 

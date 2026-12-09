@@ -151,6 +151,8 @@ export function Sessions({
       await window.api.setSessionArchived(session.id, archived)
       if (archived) clearDraft(`session:${session.id}`)
       if (archived && session.id === selectedId) setSelectedId(null)
+      // Restoring the open session (from its header menu) shows it in Recents, still selected.
+      if (!archived && session.id === selectedId) setShowArchived(false)
     } catch (err) {
       setActionError(ipcErrorMessage(err))
     }
@@ -168,13 +170,14 @@ export function Sessions({
         attention={attention}
         onSelect={setSelectedId}
         showArchived={showArchived}
-        onToggleArchived={() => setShowArchived((v) => !v)}
+        onShowArchived={setShowArchived}
         onArchive={setArchived}
       />
       {selected && (kind === 'research' || selected.phase === 'planning') ? (
         <SessionChat
           session={selected}
           onChanged={reload}
+          onArchive={(archived) => setArchived(selected, archived)}
           onStartCoding={
             kind === 'research' && onStartCoding
               ? (text) => {
@@ -185,7 +188,11 @@ export function Sessions({
           }
         />
       ) : selected ? (
-        <SessionBuild session={selected} onChanged={reload} />
+        <SessionBuild
+          session={selected}
+          onChanged={reload}
+          onArchive={(archived) => setArchived(selected, archived)}
+        />
       ) : (
         <NewSession
           kind={kind}
