@@ -29,15 +29,8 @@ export interface RemoteRepo {
   url: string
 }
 
-/** The local `docs` folder for personal notes in the root of the work folder. Not a git repo. */
-export interface DocsFolder {
-  name: string
-  path: string
-}
-
 export interface WorkspaceScan {
-  /** The `docs` folder, if the work folder has one. Never included in `repos`. */
-  docs: DocsFolder | null
+  /** Git repos at the top level. The `docs` folder is never included; it has its own section. */
   repos: GitRepo[]
 }
 
@@ -317,7 +310,7 @@ export interface AppApi {
   pickFolder: () => Promise<string | null>
   /** Validates the workspace folder, creates its `.workspace.json` if missing, and saves it. */
   setWorkspacePath: (path: string) => Promise<AppSettings>
-  /** Finds the `docs` folder and the direct subfolders of `path` that contain a `.git` entry. */
+  /** Finds the direct subfolders of `path` (except `docs`) that contain a `.git` entry. */
   scanWorkspace: (path: string) => Promise<WorkspaceScan>
   /** Non-archived luca-edu repos with no folder in the work folder. */
   listMissingOrgRepos: () => Promise<RemoteRepo[]>

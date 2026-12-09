@@ -9,13 +9,13 @@ interface WorkFolderPickerProps {
   /** The folder currently shown. */
   value: string | null
   onChange: (path: string) => void
-  /** Preview the docs folder and git repositories inside the chosen folder. Defaults to true. */
+  /** Preview the git repositories inside the chosen folder. Defaults to true. */
   showContents?: boolean
 }
 
 /**
  * Lets the user choose a work folder with the native dialog and, optionally, previews the
- * docs folder and git repositories found directly inside it. Used by onboarding and settings.
+ * git repositories found directly inside it. Used by onboarding and settings.
  */
 export function WorkFolderPicker({
   value,
@@ -24,7 +24,7 @@ export function WorkFolderPicker({
 }: WorkFolderPickerProps): React.JSX.Element {
   const [picking, setPicking] = useState(false)
   // Passing null skips the scan when the preview is hidden.
-  const { docs, repos, loading, error } = useWorkspaceScan(showContents ? value : null)
+  const { repos, loading, error } = useWorkspaceScan(showContents ? value : null)
 
   const choose = async (): Promise<void> => {
     setPicking(true)
@@ -55,7 +55,6 @@ export function WorkFolderPicker({
             {!loading && !error && <Badge variant="secondary">{repos.length}</Badge>}
           </div>
           <RepoList
-            docs={docs}
             repos={repos}
             loading={loading}
             error={error}

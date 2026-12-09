@@ -1,10 +1,10 @@
 import { readdir, stat } from 'fs/promises'
 import { join } from 'path'
 import { git } from './build'
-import type { DocsFolder, GitRepo, WorkspaceScan } from '../shared/types'
+import type { GitRepo, WorkspaceScan } from '../shared/types'
 
-/** Folder name (case-insensitive) treated as the personal notes folder. */
-const DOCS_FOLDER = 'docs'
+/** Folder name (case-insensitive) treated as the docs folder, shown in the Docs section. */
+export const DOCS_FOLDER = 'docs'
 
 export async function isDirectory(path: string): Promise<boolean> {
   try {
@@ -36,7 +36,7 @@ export async function currentBranch(path: string): Promise<string | null> {
 
 /**
  * Scans the top level of `root`:
- * - `docs` (if present) is returned separately as the personal notes folder, git or not.
+ * - `docs` (if present) is skipped; it has its own Docs section, git or not.
  * - Every other non-hidden subfolder containing `.git` is a repo. `.git` may be a
  *   directory (normal clone) or a file (worktree / submodule).
  */
@@ -45,10 +45,6 @@ export async function scanWorkspace(root: string): Promise<WorkspaceScan> {
   const folders = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.'))
 
   const docsEntry = folders.find((e) => e.name.toLowerCase() === DOCS_FOLDER)
-  const docs: DocsFolder | null = docsEntry
-    ? { name: docsEntry.name, path: join(root, docsEntry.name) }
-    : null
-
   const repos = await Promise.all(
     folders
       .filter((e) => e !== docsEntry)
@@ -60,7 +56,6 @@ export async function scanWorkspace(root: string): Promise<WorkspaceScan> {
   )
 
   return {
-    docs,
     repos: repos
       .filter((r): r is GitRepo => r !== null)
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
