@@ -26,6 +26,8 @@ interface TopBarProps {
   onSectionChange: (section: Section) => void
   workspacePath: string
   onOpenSettings: () => void
+  /** Sessions needing a look, per section; shown as a small count on its tab. */
+  counts?: Partial<Record<Section, number>>
 }
 
 /** App-wide navigation: the work folder's name, the sections, and Settings. */
@@ -33,7 +35,8 @@ export function TopBar({
   section,
   onSectionChange,
   workspacePath,
-  onOpenSettings
+  onOpenSettings,
+  counts = {}
 }: TopBarProps): React.JSX.Element {
   const folderName = workspacePath.split(/[\\/]/).filter(Boolean).pop() ?? workspacePath
 
@@ -52,6 +55,7 @@ export function TopBar({
       <nav aria-label="Sections" className={cn('flex items-center gap-1', noDragRegion)}>
         {SECTIONS.map(({ id, label, icon: Icon }) => {
           const active = id === section
+          const count = counts[id] ?? 0
           return (
             <button
               key={id}
@@ -67,6 +71,14 @@ export function TopBar({
             >
               <Icon className="size-4" />
               {label}
+              {count > 0 && (
+                <span
+                  className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-black tabular-nums"
+                  aria-label={`${count} need${count === 1 ? 's' : ''} a look`}
+                >
+                  {count}
+                </span>
+              )}
             </button>
           )
         })}

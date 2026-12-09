@@ -5,6 +5,7 @@ import { DropOverlay } from '@/components/sessions/drop-overlay'
 import { SessionBuild } from '@/components/sessions/session-build'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
+import { useAttention } from '@/hooks/use-attention'
 import { addDraftFiles, clearDraft, setDraftText } from '@/hooks/use-composer-draft'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { sendToPlanner } from '@/hooks/use-session-chat'
@@ -59,6 +60,8 @@ export interface CodingHandoff {
 interface SessionsProps {
   kind: SessionKind
   workspacePath: string
+  /** Open this session, e.g. from a clicked notification. The nonce makes a repeat open count. */
+  focusSessionId?: { id: string; nonce: number } | null
   /** Research only: hands a report to a new coding session. */
   onStartCoding?: (handoff: CodingHandoff) => void
   /** Coding only: a report to start a new session from. */
@@ -70,12 +73,14 @@ interface SessionsProps {
 export function Sessions({
   kind,
   workspacePath,
+  focusSessionId,
   onStartCoding,
   handoff,
   onHandoffUsed
 }: SessionsProps): React.JSX.Element {
   const { sessions: all, loading, error, reload } = useSessions()
   const sessions = all.filter((s) => sessionKind(s) === kind)
+  const attention = useAttention()
   const persistSelection = (id: string | null): void => {
     try {
       if (id === null) localStorage.removeItem(selectedKey(kind, workspacePath))
@@ -100,6 +105,29 @@ export function Sessions({
   const [actionError, setActionError] = useState<string | null>(null)
 
   const selected = sessions.find((s) => s.id === selectedId) ?? null
+
+  // Open the session a notification pointed at. Archived sessions are never flagged, so the
+  // recents list is the one to show. Done while rendering, as React suggests for state that
+  // follows a prop.
+  const [focusedNonce, setFocusedNonce] = useState<number | null>(null)
+  if (focusSessionId && focusSessionId.nonce !== focusedNonce) {
+    setFocusedNonce(focusSessionId.nonce)
+    setSelectedIdState(focusSessionId.id)
+    setShowArchived(false)
+  }
+  // The page remembers the open session; a notification's pick counts too.
+  useEffect(() => {
+    if (selectedId) persistSelection(selectedId)
+    // persistSelection only depends on kind and workspacePath.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, kind, workspacePath])
+
+  // Tell the main process which session is on screen, so it isn't flagged while the user is
+  // looking at it. Leaving the page (another section, Settings) means none is.
+  useEffect(() => {
+    window.api.setViewing(selectedId)
+  }, [selectedId])
+  useEffect(() => () => window.api.setViewing(null), [])
 
   // Background checks for PRs merged on GitHub: every moved session once on open, then the one
   // being opened. Failures are ignored; the main process throttles repeats.
@@ -137,6 +165,7 @@ export function Sessions({
         loading={loading}
         error={error ?? actionError}
         selectedId={selected?.id ?? null}
+        attention={attention}
         onSelect={setSelectedId}
         showArchived={showArchived}
         onToggleArchived={() => setShowArchived((v) => !v)}

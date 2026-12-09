@@ -1,5 +1,7 @@
 import { join } from 'path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { clearFlag, listAttention, setViewing } from './attention'
+import { removeHookFile, unwatchBuilderHooks } from './builder-hooks'
 import { ensureWorkspaceDb, readWorkspaceDb } from './db'
 import { checkMerged } from './merged'
 import { loadSettings, saveSettings } from './settings'
@@ -132,9 +134,15 @@ export function registerIpcHandlers(): void {
     stepSessionPhase(await requireWorkspace(), step)
   )
 
-  ipcMain.handle('sessions:set-archived', async (_event, id, archived) =>
-    setSessionArchived(await requireWorkspace(), id, archived === true)
-  )
+  ipcMain.handle('sessions:set-archived', async (_event, id, archived) => {
+    const session = await setSessionArchived(await requireWorkspace(), id, archived === true)
+    if (session.archivedAt) {
+      // Archived sessions are never flagged, and their builder won't run again.
+      clearFlag(session.id)
+      void removeHookFile(session.id).catch(() => undefined)
+    }
+    return session
+  })
 
   ipcMain.handle('sessions:start-build', async (_event, input) => {
     const root = await requireWorkspace()
@@ -220,6 +228,11 @@ export function registerIpcHandlers(): void {
     return plan ? readPlan(root, plan, check) : null
   })
 
+  ipcMain.handle('attention:list', () => listAttention())
+  ipcMain.on('attention:viewing', (_event, sessionId: unknown) => {
+    if (sessionId === null || typeof sessionId === 'string') setViewing(sessionId)
+  })
+
   ipcMain.handle('linear:status', () => linearStatus())
   ipcMain.handle('linear:set-key', (_event, key) => setLinearApiKey(key))
   ipcMain.handle('linear:clear-key', () => clearLinearApiKey())
@@ -244,5 +257,6 @@ export function registerIpcHandlers(): void {
     stopAllPlanners()
     stopAllBuilders()
     unwatchDocs()
+    unwatchBuilderHooks()
   })
 }

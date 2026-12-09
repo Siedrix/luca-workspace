@@ -1,5 +1,4 @@
 import { copyFile, mkdir, readdir, stat } from 'fs/promises'
-import { tmpdir } from 'os'
 import { basename, extname, isAbsolute, join } from 'path'
 import { BrowserWindow, dialog } from 'electron'
 import { getSession } from './sessions'
@@ -32,12 +31,13 @@ function uniqueName(name: string, taken: Set<string>): string {
 }
 
 /**
- * The builder's attachment folder for a session, under the OS temp folder. Claude Code gets
- * `--add-dir` for it, so it can read what was dropped without access to where the files came
- * from (Downloads, Desktop, …).
+ * A session's attachments folder in the work folder: `<root>/docs/attachments/<sessionId>/`.
+ * The planner reads it from its cwd (the work folder); the builder gets it with `--add-dir`, so
+ * it can read what was dropped without access to where the files came from (Downloads,
+ * Desktop, …). The work folder is already trusted, so `--add-dir` on it doesn't prompt.
  */
-export function builderAttachmentDir(sessionId: string): string {
-  return join(tmpdir(), 'workspace-attachments', sessionId)
+export function builderAttachmentDir(root: string, sessionId: string): string {
+  return join(root, 'docs', 'attachments', sessionId)
 }
 
 /**
@@ -95,14 +95,14 @@ export async function saveAttachments(
 ): Promise<string[]> {
   await requireSession(root, sessionId)
   if (sourcePaths.length === 0) return []
-  const names = await copyInto(join(root, 'docs', 'attachments', sessionId), sourcePaths)
+  const names = await copyInto(builderAttachmentDir(root, sessionId), sourcePaths)
   // Forward slashes: the paths go into a chat message, not a syscall.
   return names.map((name) => `docs/attachments/${sessionId}/${name}`)
 }
 
 /**
- * Copies files for the builder into the session's temp folder (`builderAttachmentDir`) and
- * returns their absolute paths there, to type into Claude Code.
+ * Copies files for the builder into the session's attachments folder in the work folder
+ * (`builderAttachmentDir`) and returns their absolute paths there, to type into Claude Code.
  */
 export async function stageBuilderAttachments(
   root: string,
@@ -111,7 +111,7 @@ export async function stageBuilderAttachments(
 ): Promise<string[]> {
   await requireSession(root, sessionId)
   if (sourcePaths.length === 0) return []
-  const dir = builderAttachmentDir(sessionId)
+  const dir = builderAttachmentDir(root, sessionId)
   const names = await copyInto(dir, sourcePaths)
   return names.map((name) => join(dir, name))
 }
