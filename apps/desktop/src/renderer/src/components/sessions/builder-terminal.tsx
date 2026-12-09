@@ -14,9 +14,9 @@ let ready: Promise<void> | null = null
  * redraws its recent output.
  *
  * The parent attaches files through `control`. They are copied into the session's temp folder
- * (the only outside folder Claude Code may read), then the copies' quoted paths are typed at the
- * prompt, as when dropping a file on any terminal. Claude Code turns image paths into
- * attachments itself.
+ * (the only outside folder Claude Code may read), then the copies' paths are pasted at the
+ * prompt, as when dropping a file on any terminal. Claude Code turns pasted image paths into
+ * `[Image #n]` attachments itself.
  */
 export interface BuilderTerminalControl {
   /** Rejects if the files can't be copied (a folder, too large, …); nothing is typed then. */
@@ -119,8 +119,12 @@ export function BuilderTerminal({
       insertPaths: async (paths) => {
         if (status !== 'running' || paths.length === 0) return
         const staged = await window.api.stageBuilderAttachments(sessionId, paths)
-        window.api.writeBuilder(sessionId, `${staged.map(shellQuote).join(' ')} `)
-        termRef.current?.focus()
+        const term = termRef.current
+        if (!term) return
+        // As a paste (bracketed, since Claude Code turns that mode on), like a drop on any
+        // terminal: Claude Code then swaps image paths for `[Image #n]`. Typed keys stay text.
+        term.paste(staged.map(shellQuote).join(' '))
+        term.focus()
       }
     }),
     [sessionId, status]

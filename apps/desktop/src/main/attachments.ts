@@ -7,10 +7,14 @@ import { getSession } from './sessions'
 const MAX_FILES = 20
 const MAX_BYTES = 50 * 1024 * 1024
 
-/** A file name safe on every platform: no separators, control or shell-hostile characters. */
+/**
+ * A file name safe on every platform and in a shell: no separators, spaces, control or
+ * shell-hostile characters, so its path can be pasted into a terminal without quoting.
+ */
 function safeName(name: string): string {
   const cleaned = name
-    .replace(/[^\w.\- ()+@]/g, '_')
+    .replace(/\s+/g, '-')
+    .replace(/[^\w.\-+@]/g, '_')
     .replace(/^\.+/, '')
     .trim()
   return cleaned || 'file'

@@ -15,10 +15,12 @@ export function fileName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path
 }
 
-/** Quotes a path for a POSIX shell: `'…'`, with `'` written as `'\''`. Safe paths stay bare. */
+/**
+ * Escapes a path the way Terminal.app does on a drop: a backslash before each space or special
+ * character. Safe paths stay bare.
+ */
 export function shellQuote(path: string): string {
-  if (/^[\w@%+=:,./-]+$/.test(path)) return path
-  return `'${path.replace(/'/g, `'\\''`)}'`
+  return path.replace(/[^\w@%+=:,./-]/g, '\\$&')
 }
 
 /**
