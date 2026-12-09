@@ -14,7 +14,7 @@ interface ReposProps {
 export function Repos({ workspacePath }: ReposProps): React.JSX.Element {
   const [reloadKey, setReloadKey] = useState(0)
   const [cloning, setCloning] = useState(false)
-  const { docs, repos, loading, error } = useWorkspaceScan(workspacePath, reloadKey)
+  const { repos, loading, error } = useWorkspaceScan(workspacePath, reloadKey)
   const { error: dbError } = useWorkspaceDb(workspacePath, reloadKey)
 
   if (cloning) {
@@ -61,13 +61,7 @@ export function Repos({ workspacePath }: ReposProps): React.JSX.Element {
           <p>{dbError}</p>
         </div>
       )}
-      <RepoList
-        docs={docs}
-        repos={repos}
-        loading={loading}
-        error={error}
-        className="min-h-0 flex-1"
-      />
+      <RepoList repos={repos} loading={loading} error={error} className="min-h-0 flex-1" />
     </div>
   )
 }

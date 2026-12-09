@@ -64,14 +64,20 @@ const components: Components = {
 
 export function Markdown({
   children,
-  className
+  className,
+  components: overrides
 }: {
   children: string
   className?: string
+  /** Replaces the default renderer for some elements (e.g. `a` or `img`) in this instance only. */
+  components?: Components
 }): React.JSX.Element {
   return (
     <div className={cn('text-sm leading-relaxed break-words', className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={overrides ? { ...components, ...overrides } : components}
+      >
         {children}
       </ReactMarkdown>
     </div>

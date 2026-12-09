@@ -3,6 +3,8 @@ import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import { registerIpcHandlers } from './ipc'
+import { handleDocProtocol, registerDocSchemeAsPrivileged } from './docs'
+import { loadSettings } from './settings'
 import { hideTrafficLightsUntilHover, TRAFFIC_LIGHT_POSITION } from './window-chrome'
 
 function createWindow(): void {
@@ -22,7 +24,9 @@ function createWindow(): void {
       : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+      sandbox: false,
+      // Chromium's PDF viewer, for PDFs previewed in the Docs section.
+      plugins: true
     }
   })
 
@@ -54,6 +58,9 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 nativeTheme.themeSource = 'dark'
 
+// Custom schemes have to be registered before the app is ready.
+registerDocSchemeAsPrivileged()
+
 app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
@@ -66,6 +73,7 @@ app.whenReady().then(() => {
   })
 
   registerIpcHandlers()
+  handleDocProtocol(async () => (await loadSettings()).workspacePath)
 
   createWindow()
 

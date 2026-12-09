@@ -13,9 +13,9 @@ interface Result {
   error: string | null
 }
 
-const EMPTY: WorkspaceScan = { docs: null, repos: [] }
+const EMPTY: WorkspaceScan = { repos: [] }
 
-/** Scans `path` for the docs folder and git repos. Re-runs when `path` or `reloadKey` changes. */
+/** Scans `path` for git repos. Re-runs when `path` or `reloadKey` changes. */
 export function useWorkspaceScan(path: string | null, reloadKey = 0): ScanState {
   const key = `${reloadKey}:${path}`
   const [result, setResult] = useState<Result | null>(null)
