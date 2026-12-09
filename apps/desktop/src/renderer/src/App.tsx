@@ -75,7 +75,7 @@ function App(): React.JSX.Element | null {
       />
       {/* Keyed on the folder so switching work folders starts each section fresh. */}
       {section === 'sessions' ? (
-        <Sessions key={settings.workspacePath} />
+        <Sessions key={settings.workspacePath} workspacePath={settings.workspacePath} />
       ) : section === 'linear' ? (
         <Linear />
       ) : (

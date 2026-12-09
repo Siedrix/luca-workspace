@@ -1,14 +1,11 @@
-import { execFile } from 'child_process'
 import { rm } from 'fs/promises'
 import { join } from 'path'
-import { promisify } from 'util'
 import { git, isSessionFolder, latestMain, sessionsRoot } from './build'
-import { pathEnv, readPlan } from './planner'
+import { gh } from './github'
+import { readPlan } from './planner'
 import { getSession, patchSession, SESSION_BRANCH } from './sessions'
 import { scanWorkspace } from './workspace'
-import type { EnvBranch, Session } from '../shared/types'
-
-const run = promisify(execFile)
+import { repoHasEnvs, type EnvBranch, type Session } from '../shared/types'
 
 /**
  * Environment branches a push deploys from (each repo's `ci-cd-<env>.yml` runs on a push to it).
@@ -20,25 +17,6 @@ const MAX_BODY = 60_000
 
 /** Sessions with a push or PR in progress, so two clicks can't run git on the same branch twice. */
 const pushing = new Set<string>()
-
-async function gh(cwd: string, ...args: string[]): Promise<string> {
-  try {
-    const { stdout } = await run('gh', args, {
-      cwd,
-      timeout: 60_000,
-      env: { ...process.env, PATH: pathEnv() }
-    })
-    return stdout.trim()
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new Error('The GitHub CLI (gh) is not installed. Install it and run `gh auth login`.', {
-        cause: err
-      })
-    }
-    const stderr = (err as { stderr?: string }).stderr?.trim()
-    throw new Error(stderr?.split('\n').pop() || (err as Error).message, { cause: err })
-  }
-}
 
 /**
  * The branch's open pull request into `base`, or a new one. The weekly reset of `dev` and `qa` re-merges
@@ -227,6 +205,10 @@ export async function openPullRequest(root: string, sessionId: string): Promise<
 export async function pushToEnv(root: string, sessionId: string, env: EnvBranch): Promise<Session> {
   if (!(env in ENV_LABEL)) throw new Error(`Unknown environment ${String(env)}.`)
   return exclusive(sessionId, async () => {
+    const target = await getSession(root, sessionId)
+    if (target && !repoHasEnvs(target.repo)) {
+      throw new Error(`${target.repo} has no dev or QA environment.`)
+    }
     const { session, repo, branch, commit } = await pushSessionBranch(root, sessionId)
 
     // Merge into env and push it; retry once if env moved on meanwhile.

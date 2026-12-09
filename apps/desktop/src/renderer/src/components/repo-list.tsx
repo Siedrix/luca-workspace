@@ -1,4 +1,4 @@
-import { FolderGit2, Loader2, NotebookText } from 'lucide-react'
+import { FolderGit2, GitBranch, Loader2, NotebookText } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
@@ -47,7 +47,18 @@ export function RepoList({
               <li key={repo.path} className="flex items-center gap-3 px-4 py-3">
                 <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium">{repo.name}</p>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <p className="truncate text-sm font-medium">{repo.name}</p>
+                    {repo.branch && (
+                      <span
+                        className="flex min-w-0 items-center gap-1 font-mono text-xs text-muted-foreground"
+                        title={repo.branch}
+                      >
+                        <GitBranch className="size-3 shrink-0" />
+                        <span className="truncate">{repo.branch}</span>
+                      </span>
+                    )}
+                  </div>
                   <p className="truncate text-xs text-muted-foreground">{repo.path}</p>
                 </div>
               </li>

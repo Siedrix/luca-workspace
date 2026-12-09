@@ -6,6 +6,27 @@ export interface AppSettings {
 export interface GitRepo {
   name: string
   path: string
+  /** The branch checked out in the repo folder, `detached @ <sha>`, or null if unreadable. */
+  branch: string | null
+}
+
+/**
+ * Repos with no dev/QA environments (the `workspace` repo is this app itself), so their sessions
+ * never offer "Push to dev" or "Push to QA". Matched case-insensitively.
+ */
+const NO_ENV_REPOS = ['workspace']
+
+/** True when a repo deploys from `dev`/`qa` branches and can be pushed to them. */
+export function repoHasEnvs(repo: string | null | undefined): boolean {
+  return !!repo && !NO_ENV_REPOS.includes(repo.toLowerCase())
+}
+
+/** A repo in the luca-edu GitHub org. */
+export interface RemoteRepo {
+  name: string
+  description: string | null
+  isPrivate: boolean
+  url: string
 }
 
 /** The local `docs` folder for personal notes in the root of the work folder. Not a git repo. */
@@ -298,6 +319,10 @@ export interface AppApi {
   setWorkspacePath: (path: string) => Promise<AppSettings>
   /** Finds the `docs` folder and the direct subfolders of `path` that contain a `.git` entry. */
   scanWorkspace: (path: string) => Promise<WorkspaceScan>
+  /** Non-archived luca-edu repos with no folder in the work folder. */
+  listMissingOrgRepos: () => Promise<RemoteRepo[]>
+  /** Clones one luca-edu repo into the work folder. */
+  cloneOrgRepo: (name: string) => Promise<GitRepo>
   /** Reads `.workspace.json` from the saved work folder, creating it if missing. */
   readWorkspaceDb: () => Promise<WorkspaceDb>
   /** Sessions in the saved work folder, newest first. */

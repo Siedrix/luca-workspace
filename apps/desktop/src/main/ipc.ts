@@ -21,6 +21,7 @@ import { isDirectory, scanWorkspace } from './workspace'
 import { startBuild } from './build'
 import { moveToBranch } from './move'
 import { openPullRequest, pushToEnv } from './qa'
+import { cloneOrgRepo, missingOrgRepos } from './github'
 import { branchStatus } from './changes'
 import {
   clearLinearApiKey,
@@ -88,6 +89,12 @@ export function registerIpcHandlers(): void {
     }
     return scanWorkspace(path)
   })
+
+  ipcMain.handle('github:missing-repos', async () => missingOrgRepos(await requireWorkspace()))
+
+  ipcMain.handle('github:clone-repo', async (_event, name) =>
+    cloneOrgRepo(await requireWorkspace(), String(name))
+  )
 
   ipcMain.handle('db:read', async () => readWorkspaceDb(await requireWorkspace()))
 
