@@ -183,9 +183,10 @@ async function startClaude(
 ): Promise<void> {
   const sessionId = builder.sessionId
   const builderSessionId = session.builderSessionId as string
-  // Dropped files are copied here; Claude Code may read this folder and nothing else outside cwd.
+  // Dropped files are copied into the session's attachments folder inside the work folder (already
+  // trusted, so no trust prompt); Claude Code may read it and nothing else outside cwd.
   // `--add-dir` takes several values, so the next option ends its list.
-  const attachments = builderAttachmentDir(sessionId)
+  const attachments = builderAttachmentDir(root, sessionId)
   await mkdir(attachments, { recursive: true })
   // Hooks report finished turns and prompts waiting on the user (see builder-hooks.ts). Old lines
   // are dropped first so they aren't replayed.

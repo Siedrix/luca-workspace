@@ -431,8 +431,9 @@ export interface AppApi {
    */
   saveAttachments: (sessionId: string, paths: string[]) => Promise<string[]>
   /**
-   * Copies files for the builder into the session's temp folder, the only folder outside its
-   * cwd that Claude Code is given (`--add-dir`). Returns the copies' absolute paths. Same limits.
+   * Copies files for the builder into `docs/attachments/<sessionId>/` in the work folder (the
+   * same folder as `saveAttachments`), the only folder outside its cwd that Claude Code is given
+   * (`--add-dir`). Returns the copies' absolute paths. Same limits.
    */
   stageBuilderAttachments: (sessionId: string, paths: string[]) => Promise<string[]>
   /**
