@@ -21,7 +21,6 @@ export interface QuestionsReply {
   after: string
 }
 
-
 function str(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }

@@ -102,9 +102,9 @@ export async function removeHookFile(sessionId: string): Promise<void> {
   await rm(hookFile(sessionId), { force: true })
 }
 
-async function readNew(sessionId: string): Promise<void> {
+/** The bytes added to a session's hook file since the last read, or null if none. */
+async function readChunk(sessionId: string): Promise<string | null> {
   let handle: Awaited<ReturnType<typeof open>> | null = null
-  let chunk = ''
   try {
     handle = await open(hookFile(sessionId), 'r')
     const { size } = await handle.stat()
@@ -114,17 +114,21 @@ async function readNew(sessionId: string): Promise<void> {
       offset = 0
       partial.delete(sessionId)
     }
-    if (size === offset) return
+    if (size === offset) return null
     const buffer = Buffer.alloc(size - offset)
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset)
     offsets.set(sessionId, offset + bytesRead)
-    chunk = buffer.subarray(0, bytesRead).toString('utf8')
+    return buffer.subarray(0, bytesRead).toString('utf8')
   } catch {
-    return
+    return null
   } finally {
     await handle?.close().catch(() => undefined)
   }
+}
 
+async function readNew(sessionId: string): Promise<void> {
+  const chunk = await readChunk(sessionId)
+  if (!chunk) return
   const text = (partial.get(sessionId) ?? '') + chunk
   const end = text.lastIndexOf('\n')
   partial.set(sessionId, text.slice(end + 1))

@@ -62,8 +62,7 @@ const api: AppApi = {
   listAttention: () => ipcRenderer.invoke('attention:list'),
   setViewing: (sessionId) => ipcRenderer.send('attention:viewing', sessionId),
   onAttentionChanged: (listener) => {
-    const handler = (_event: Electron.IpcRendererEvent, flags: Attention[]): void =>
-      listener(flags)
+    const handler = (_event: Electron.IpcRendererEvent, flags: Attention[]): void => listener(flags)
     ipcRenderer.on('attention:changed', handler)
     return () => ipcRenderer.removeListener('attention:changed', handler)
   },
