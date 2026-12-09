@@ -30,6 +30,7 @@ import { DropOverlay } from './drop-overlay'
 import { PhaseBadge, ResearchBadge } from './phase'
 import { PlanPanel } from './plan-panel'
 import { QuestionCard } from './question-card'
+import { SessionMenu } from './session-menu'
 
 /** The coding composer's starting text for a session based on research documents. */
 function codingHandoffText(docPaths: string[]): string {
@@ -46,11 +47,14 @@ function codingHandoffText(docPaths: string[]): string {
 export function SessionChat({
   session,
   onChanged,
+  onArchive,
   onStartCoding
 }: {
   session: Session
   /** Re-reads sessions, e.g. after building started. */
   onChanged: () => Promise<void>
+  /** Archives or restores this session. */
+  onArchive: (archived: boolean) => Promise<void> | void
   /** Research only: opens Coding with a new-session draft based on the report. */
   onStartCoding?: (text: string) => void
 }): React.JSX.Element {
@@ -131,6 +135,7 @@ export function SessionChat({
           ) : (
             <PhaseBadge phase={session.phase} />
           )}
+          <SessionMenu session={session} onArchive={(archived) => void onArchive(archived)} />
         </div>
       </header>
 

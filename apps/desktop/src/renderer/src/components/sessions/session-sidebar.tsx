@@ -22,7 +22,7 @@ interface SessionSidebarProps {
   attention: Map<string, Attention>
   onSelect: (id: string | null) => void
   showArchived: boolean
-  onToggleArchived: () => void
+  onShowArchived: (show: boolean) => void
   onArchive: (session: Session, archived: boolean) => void
 }
 
@@ -36,7 +36,7 @@ export function SessionSidebar({
   attention,
   onSelect,
   showArchived,
-  onToggleArchived,
+  onShowArchived,
   onArchive
 }: SessionSidebarProps): React.JSX.Element {
   const archivedCount = sessions.filter((s) => s.archivedAt).length
@@ -57,9 +57,17 @@ export function SessionSidebar({
         </button>
       </div>
 
-      <p className="px-5 pt-3 pb-1 text-xs font-medium text-muted-foreground">
-        {showArchived ? 'Archived' : 'Recents'}
-      </p>
+      {/* Recents / Archived, always shown so archived sessions are easy to find. */}
+      <div className="px-2 pb-2">
+        <div className="flex items-center rounded-md border p-0.5">
+          <ListTab pressed={!showArchived} onClick={() => onShowArchived(false)}>
+            Recents
+          </ListTab>
+          <ListTab pressed={showArchived} onClick={() => onShowArchived(true)}>
+            {archivedCount > 0 ? `Archived (${archivedCount})` : 'Archived'}
+          </ListTab>
+        </div>
+      </div>
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="px-2 pb-2">
@@ -93,20 +101,33 @@ export function SessionSidebar({
           )}
         </div>
       </ScrollArea>
-
-      {(archivedCount > 0 || showArchived) && (
-        <div className="border-t p-2">
-          <button
-            type="button"
-            onClick={onToggleArchived}
-            className="flex h-8 w-full items-center gap-2 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent/60 hover:text-foreground"
-          >
-            <Archive className="size-4" />
-            {showArchived ? 'Back to recents' : `Archived (${archivedCount})`}
-          </button>
-        </div>
-      )}
     </aside>
+  )
+}
+
+function ListTab({
+  pressed,
+  onClick,
+  children
+}: {
+  pressed: boolean
+  onClick: () => void
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={cn(
+        'flex h-7 flex-1 items-center justify-center rounded px-2.5 text-xs font-medium transition-colors',
+        pressed
+          ? 'bg-secondary text-secondary-foreground'
+          : 'text-muted-foreground hover:text-foreground'
+      )}
+    >
+      {children}
+    </button>
   )
 }
 
