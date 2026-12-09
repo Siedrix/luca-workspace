@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, FileText, Loader2, TerminalSquare, TriangleAlert } from 'lucide-react'
+import { ChevronRight, File, FileText, Loader2, TerminalSquare, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/markdown'
-import { onPlanChanged, useSessionChat, type ChatMessage } from '@/hooks/use-session-chat'
+import {
+  onPlanChanged,
+  splitAttachments,
+  useSessionChat,
+  type ChatMessage
+} from '@/hooks/use-session-chat'
+import { fileName } from '@/lib/file-drop'
 import { parseQuestionsReply } from '@/lib/questions'
 import { cn } from '@/lib/utils'
 import type { Session } from '../../../../shared/types'
@@ -158,12 +164,32 @@ function Message({
   onAnswer: (text: string) => Promise<void>
 }): React.JSX.Element {
   switch (m.role) {
-    case 'user':
+    case 'user': {
+      const { text, files } = splitAttachments(m.text)
       return (
-        <div className="ml-auto max-w-[80%] rounded-2xl bg-muted px-4 py-2.5 text-sm whitespace-pre-wrap">
-          {m.text}
+        <div className="ml-auto flex max-w-[80%] flex-col items-end gap-1.5">
+          {files.length > 0 && (
+            <ul className="flex flex-wrap justify-end gap-1.5">
+              {files.map((path) => (
+                <li
+                  key={path}
+                  title={path}
+                  className="flex h-7 max-w-56 items-center gap-1.5 rounded-md border bg-card px-2 text-xs"
+                >
+                  <File className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 truncate">{fileName(path)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {text && (
+            <div className="rounded-2xl bg-muted px-4 py-2.5 text-sm whitespace-pre-wrap">
+              {text}
+            </div>
+          )}
         </div>
       )
+    }
     case 'command':
       return (
         <div className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2 font-mono text-xs">
