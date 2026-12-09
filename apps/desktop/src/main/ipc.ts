@@ -23,6 +23,15 @@ import { moveToBranch } from './move'
 import { openPullRequest, pushToEnv } from './qa'
 import { branchStatus } from './changes'
 import {
+  clearLinearApiKey,
+  getLinearInitiative,
+  getLinearProject,
+  linearStatus,
+  listLinearInitiatives,
+  listLinearTeams,
+  setLinearApiKey
+} from './linear'
+import {
   openBuilder,
   resizeBuilder,
   runningBuilders,
@@ -158,6 +167,20 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('sessions:read-plan', async (_event, sessionId, path) => {
     const [root, plan] = await planFor(sessionId, path)
     return plan ? readPlan(root, plan) : null
+  })
+
+  ipcMain.handle('linear:status', () => linearStatus())
+  ipcMain.handle('linear:set-key', (_event, key) => setLinearApiKey(key))
+  ipcMain.handle('linear:clear-key', () => clearLinearApiKey())
+  ipcMain.handle('linear:teams', () => listLinearTeams())
+  ipcMain.handle('linear:initiatives', (_event, query) => listLinearInitiatives(query))
+  ipcMain.handle('linear:initiative', (_event, id) => getLinearInitiative(id))
+  ipcMain.handle('linear:project', (_event, id) => getLinearProject(id))
+
+  ipcMain.handle('shell:open-external', async (_event, url: unknown) => {
+    // Only web links; never let the renderer open files or custom schemes.
+    if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new Error('Not a web link.')
+    await shell.openExternal(url)
   })
 
   app.on('before-quit', () => {
