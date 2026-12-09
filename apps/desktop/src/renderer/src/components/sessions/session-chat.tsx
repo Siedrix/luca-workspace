@@ -121,6 +121,7 @@ export function SessionChat({
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pb-6">
             <Composer
               key={session.id}
+              draftKey={`session:${session.id}`}
               placeholder={readOnly ? 'This session is no longer planning.' : 'Reply…'}
               onSend={send}
               disabled={readOnly}

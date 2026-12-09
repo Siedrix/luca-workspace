@@ -4,6 +4,7 @@ import { Composer } from '@/components/sessions/composer'
 import { SessionBuild } from '@/components/sessions/session-build'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
+import { clearDraft } from '@/hooks/use-composer-draft'
 import { sendToPlanner } from '@/hooks/use-session-chat'
 import { useSessions } from '@/hooks/use-sessions'
 import { ipcErrorMessage } from '@/lib/errors'
@@ -51,6 +52,7 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
     setActionError(null)
     try {
       await window.api.setSessionArchived(session.id, archived)
+      if (archived) clearDraft(`session:${session.id}`)
       if (archived && session.id === selectedId) setSelectedId(null)
     } catch (err) {
       setActionError(ipcErrorMessage(err))
@@ -76,6 +78,7 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
         <SessionBuild session={selected} onChanged={reload} />
       ) : (
         <NewSession
+          workspacePath={workspacePath}
           onCreated={async (session) => {
             await reload()
             setShowArchived(false)
@@ -88,10 +91,13 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
 }
 
 function NewSession({
+  workspacePath,
   onCreated
 }: {
+  workspacePath: string
   onCreated: (session: Session) => Promise<void>
 }): React.JSX.Element {
+  const draftKey = `new:${workspacePath}`
   const [error, setError] = useState<string | null>(null)
 
   const start = async (text: string, files: string[]): Promise<void> => {
@@ -116,7 +122,13 @@ function NewSession({
           <Sparkles className="size-8 text-amber-500" />
           What should we plan?
         </h1>
-        <Composer placeholder="Describe a change…" onSend={start} autoFocus className="min-h-36" />
+        <Composer
+          draftKey={draftKey}
+          placeholder="Describe a change…"
+          onSend={start}
+          autoFocus
+          className="min-h-36"
+        />
         {error && <p className="text-center text-sm text-destructive">{error}</p>}
       </div>
     </div>
