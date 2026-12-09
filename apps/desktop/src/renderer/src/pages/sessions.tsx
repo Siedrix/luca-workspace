@@ -15,10 +15,32 @@ function titleFrom(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57).trimEnd()}…` : line
 }
 
+/** The last opened session, per work folder, so coming back to the tab reopens it. */
+const selectedKey = (workspacePath: string): string => `sessions.selected:${workspacePath}`
+
+function storedSelection(workspacePath: string): string | null {
+  try {
+    return localStorage.getItem(selectedKey(workspacePath))
+  } catch {
+    return null
+  }
+}
+
 /** Sessions run on the whole work folder; the main process resolves which one. */
-export function Sessions(): React.JSX.Element {
+export function Sessions({ workspacePath }: { workspacePath: string }): React.JSX.Element {
   const { sessions, loading, error, reload } = useSessions()
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedIdState] = useState<string | null>(() =>
+    storedSelection(workspacePath)
+  )
+  const setSelectedId = (id: string | null): void => {
+    setSelectedIdState(id)
+    try {
+      if (id === null) localStorage.removeItem(selectedKey(workspacePath))
+      else localStorage.setItem(selectedKey(workspacePath), id)
+    } catch {
+      // Remembering the session is a convenience; ignore storage failures.
+    }
+  }
   const [showArchived, setShowArchived] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
 
