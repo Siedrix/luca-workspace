@@ -6,6 +6,16 @@ export interface AppSettings {
 export interface GitRepo {
   name: string
   path: string
+  /** The branch checked out in the repo folder, `detached @ <sha>`, or null if unreadable. */
+  branch: string | null
+}
+
+/** A repo in the luca-edu GitHub org. */
+export interface RemoteRepo {
+  name: string
+  description: string | null
+  isPrivate: boolean
+  url: string
 }
 
 /** The local `docs` folder for personal notes in the root of the work folder. Not a git repo. */
@@ -298,6 +308,10 @@ export interface AppApi {
   setWorkspacePath: (path: string) => Promise<AppSettings>
   /** Finds the `docs` folder and the direct subfolders of `path` that contain a `.git` entry. */
   scanWorkspace: (path: string) => Promise<WorkspaceScan>
+  /** Non-archived luca-edu repos with no folder in the work folder. */
+  listMissingOrgRepos: () => Promise<RemoteRepo[]>
+  /** Clones one luca-edu repo into the work folder. */
+  cloneOrgRepo: (name: string) => Promise<GitRepo>
   /** Reads `.workspace.json` from the saved work folder, creating it if missing. */
   readWorkspaceDb: () => Promise<WorkspaceDb>
   /** Sessions in the saved work folder, newest first. */

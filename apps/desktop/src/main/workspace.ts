@@ -1,5 +1,6 @@
 import { readdir, stat } from 'fs/promises'
 import { join } from 'path'
+import { git } from './build'
 import type { DocsFolder, GitRepo, WorkspaceScan } from '../shared/types'
 
 /** Folder name (case-insensitive) treated as the personal notes folder. */
@@ -19,6 +20,17 @@ async function exists(path: string): Promise<boolean> {
     return true
   } catch {
     return false
+  }
+}
+
+/** The branch checked out in `path`, `detached @ <sha>`, or null if git can't tell (no commits, broken repo). */
+export async function currentBranch(path: string): Promise<string | null> {
+  try {
+    const branch = await git(path, 'branch', '--show-current')
+    if (branch) return branch
+    return `detached @ ${await git(path, 'rev-parse', '--short', 'HEAD')}`
+  } catch {
+    return null
   }
 }
 
@@ -42,7 +54,8 @@ export async function scanWorkspace(root: string): Promise<WorkspaceScan> {
       .filter((e) => e !== docsEntry)
       .map(async (entry) => {
         const path = join(root, entry.name)
-        return (await exists(join(path, '.git'))) ? { name: entry.name, path } : null
+        if (!(await exists(join(path, '.git')))) return null
+        return { name: entry.name, path, branch: await currentBranch(path) }
       })
   )
 
