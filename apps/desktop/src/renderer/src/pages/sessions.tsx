@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Sparkles, Telescope } from 'lucide-react'
 import { Composer } from '@/components/sessions/composer'
+import { DropOverlay } from '@/components/sessions/drop-overlay'
 import { SessionBuild } from '@/components/sessions/session-build'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
+import { addDraftFiles, clearDraft, setDraftText } from '@/hooks/use-composer-draft'
+import { useFileDrop } from '@/hooks/use-file-drop'
 import { sendToPlanner } from '@/hooks/use-session-chat'
 import { useSessions } from '@/hooks/use-sessions'
 import { ipcErrorMessage } from '@/lib/errors'
@@ -38,10 +41,18 @@ function storedSelection(kind: SessionKind, workspacePath: string): string | nul
   }
 }
 
-/** A research report handed to a new coding session. */
+/**
+ * The start box's draft. Coding keeps the key it had before research existed, so saved drafts
+ * survive.
+ */
+const newDraftKey = (kind: SessionKind, workspacePath: string): string =>
+  kind === 'code' ? `new:${workspacePath}` : `new:${kind}:${workspacePath}`
+
+/**
+ * A research report handed to a new coding session. Its text is already in the coding start box's
+ * draft, where the user can edit it before sending.
+ */
 export interface CodingHandoff {
-  /** Prefilled in the new-session composer; the user can edit it before sending. */
-  text: string
   researchId: string
 }
 
@@ -90,10 +101,27 @@ export function Sessions({
 
   const selected = sessions.find((s) => s.id === selectedId) ?? null
 
+  // Background checks for PRs merged on GitHub: every moved session once on open, then the one
+  // being opened. Failures are ignored; the main process throttles repeats.
+  useEffect(() => {
+    window.api
+      .checkMerged()
+      .then((merged) => (merged.length > 0 ? reload() : undefined))
+      .catch(() => {})
+  }, [reload])
+  useEffect(() => {
+    if (!selectedId) return
+    window.api
+      .checkMerged(selectedId)
+      .then((merged) => (merged.length > 0 ? reload() : undefined))
+      .catch(() => {})
+  }, [selectedId, reload])
+
   const setArchived = async (session: Session, archived: boolean): Promise<void> => {
     setActionError(null)
     try {
       await window.api.setSessionArchived(session.id, archived)
+      if (archived) clearDraft(`session:${session.id}`)
       if (archived && session.id === selectedId) setSelectedId(null)
     } catch (err) {
       setActionError(ipcErrorMessage(err))
@@ -120,7 +148,10 @@ export function Sessions({
           onChanged={reload}
           onStartCoding={
             kind === 'research' && onStartCoding
-              ? (text) => onStartCoding({ text, researchId: selected.id })
+              ? (text) => {
+                  setDraftText(newDraftKey('code', workspacePath), text)
+                  onStartCoding({ researchId: selected.id })
+                }
               : undefined
           }
         />
@@ -128,10 +159,9 @@ export function Sessions({
         <SessionBuild session={selected} onChanged={reload} />
       ) : (
         <NewSession
-          // Remount when a new hand-off arrives so the composer picks up its text.
-          key={handoff?.researchId ?? 'new'}
           kind={kind}
-          handoff={kind === 'code' ? (handoff ?? null) : null}
+          workspacePath={workspacePath}
+          researchId={kind === 'code' ? (handoff?.researchId ?? null) : null}
           onCreated={async (session) => {
             if (handoff) onHandoffUsed?.()
             await reload()
@@ -146,15 +176,21 @@ export function Sessions({
 
 function NewSession({
   kind,
-  handoff,
+  workspacePath,
+  researchId,
   onCreated
 }: {
   kind: SessionKind
-  handoff: CodingHandoff | null
+  workspacePath: string
+  /** The research session a hand-off came from, passed on to `createSession`. */
+  researchId: string | null
   onCreated: (session: Session) => Promise<void>
 }): React.JSX.Element {
+  const draftKey = newDraftKey(kind, workspacePath)
   const [error, setError] = useState<string | null>(null)
   const research = kind === 'research'
+  // Files dropped anywhere on the page attach to the start box.
+  const { dragging, handlers } = useFileDrop((paths) => addDraftFiles(draftKey, paths))
 
   const start = async (text: string, files: string[]): Promise<void> => {
     setError(null)
@@ -162,7 +198,7 @@ function NewSession({
       const session = await window.api.createSession({
         title: titleFrom(text || fileName(files[0] ?? '')),
         kind,
-        ...(handoff ? { researchId: handoff.researchId } : {})
+        ...(researchId ? { researchId } : {})
       })
       // A failure to copy the files shows in the new session's chat.
       sendToPlanner(session.id, text, files).catch(() => {})
@@ -174,7 +210,11 @@ function NewSession({
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-24">
+    <div
+      {...handlers}
+      className="relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-24"
+    >
+      {dragging && <DropOverlay />}
       <div className="flex w-full max-w-2xl flex-col gap-6">
         <h1 className="flex items-center justify-center gap-3 text-4xl font-medium tracking-tight">
           {research ? (
@@ -185,10 +225,11 @@ function NewSession({
           {research ? 'What should we research?' : 'What should we plan?'}
         </h1>
         <Composer
+          draftKey={draftKey}
           placeholder={research ? 'Ask a question to investigate…' : 'Describe a change…'}
           onSend={start}
-          initialText={handoff?.text}
           autoFocus
+          dropZone={false}
           className="min-h-36"
         />
         {error && <p className="text-center text-sm text-destructive">{error}</p>}

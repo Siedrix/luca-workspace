@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, Loader2, Plus } from 'lucide-react'
+import { Archive, ArchiveRestore, GitMerge, Loader2, Plus } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -127,6 +127,10 @@ function SidebarItem({
       >
         {sessionKind(session) === 'research' ? (
           <ResearchDot hasDocs={(session.docPaths?.length ?? 0) > 0} />
+        ) : session.mergedAt ? (
+          <span title="Merged" aria-label="Merged" className="flex shrink-0">
+            <GitMerge className="size-3.5 text-violet-500" />
+          </span>
         ) : (
           <PhaseDot phase={session.phase} />
         )}

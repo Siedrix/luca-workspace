@@ -144,6 +144,8 @@ export interface Session {
   devPushedAt?: string | null
   /** The branch commit that push carried to `dev`. */
   devCommit?: string | null
+  /** When the session's PR into main was merged on GitHub; set once, never cleared. */
+  mergedAt?: string | null
   /** Soft delete. Archived sessions can't change phase. */
   archivedAt: string | null
   phaseChangedAt: string
@@ -410,6 +412,11 @@ export interface AppApi {
    * touched; the merge happens in a temporary worktree.
    */
   pushToEnv: (sessionId: string, env: EnvBranch) => Promise<Session>
+  /**
+   * Fetches the branch and asks GitHub whether the PR is merged, for one session or every unmerged
+   * moved session. Returns the sessions that just became merged.
+   */
+  checkMerged: (sessionId?: string) => Promise<Session[]>
   /**
    * The real path of a dropped `File` (Electron removed `File.path`). `''` for drops that aren't
    * files on disk, e.g. text dragged from a browser.

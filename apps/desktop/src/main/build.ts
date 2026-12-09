@@ -115,11 +115,35 @@ export async function startBuild(root: string, input: StartBuildInput): Promise<
   }
 }
 
-/** The first message the builder gets: the whole plan, so it doesn't need to read outside its worktree. */
-export async function builderKickoff(root: string, session: Session): Promise<string> {
+/** How the worktree's dependency install went, when one ran before the builder started. */
+export interface SetupResult {
+  label: string
+  ok: boolean
+  code?: number
+}
+
+/**
+ * The first message the builder gets: the whole plan, so it doesn't need to read outside its
+ * worktree, plus how the dependency install went when one ran.
+ */
+export async function builderKickoff(
+  root: string,
+  session: Session,
+  setup?: SetupResult
+): Promise<string> {
   const plan = session.planPath ? await readPlan(root, session.planPath) : null
+  const setupLine = !setup
+    ? []
+    : setup.ok
+      ? [
+          `Dependencies are already installed (\`${setup.label}\` ran in this worktree), so you can run the repo's checks directly.`
+        ]
+      : [
+          `Installing dependencies with \`${setup.label}\` failed (${setup.code === undefined ? 'it could not start' : `exit ${setup.code}`}). Look at why before relying on typecheck, lint or tests.`
+        ]
   return [
     `Implement this plan in the ${session.repo} repo. You are in a git worktree on the branch ${session.branch}, cut from the latest main.`,
+    ...setupLine,
     'Commit your work on this branch as you go with clear messages. Do not push or open a pull request.',
     '',
     `Plan (${session.planPath}):`,

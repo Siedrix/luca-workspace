@@ -1,3 +1,4 @@
+import { GitMerge } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
 import type { SessionPhase } from '../../../../shared/types'
@@ -53,6 +54,20 @@ export function ResearchBadge({ hasDocs }: { hasDocs: boolean }): React.JSX.Elem
     <Badge variant="outline" className="gap-1.5">
       <ResearchDot hasDocs={hasDocs} />
       Research
+    </Badge>
+  )
+}
+
+/** The session's PR into main was merged on GitHub. Violet, like GitHub's merged state. */
+export function MergedBadge({ mergedAt }: { mergedAt: string }): React.JSX.Element {
+  return (
+    <Badge
+      variant="outline"
+      className="gap-1.5 text-violet-500"
+      title={`Merged into main ${new Date(mergedAt).toLocaleString()}`}
+    >
+      <GitMerge />
+      Merged
     </Badge>
   )
 }

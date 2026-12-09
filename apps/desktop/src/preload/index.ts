@@ -20,6 +20,7 @@ const api: AppApi = {
     ipcRenderer.invoke('sessions:branch-status', sessionId, fetch),
   openPullRequest: (sessionId) => ipcRenderer.invoke('sessions:open-pull-request', sessionId),
   pushToEnv: (sessionId, env) => ipcRenderer.invoke('sessions:push-to-env', sessionId, env),
+  checkMerged: (sessionId) => ipcRenderer.invoke('sessions:check-merged', sessionId),
   pathForFile: (file) => {
     try {
       return webUtils.getPathForFile(file)

@@ -176,6 +176,7 @@ export async function patchSession(
       | 'qaCommit'
       | 'devPushedAt'
       | 'devCommit'
+      | 'mergedAt'
     >
   >
 ): Promise<Session> {
