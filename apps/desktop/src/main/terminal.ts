@@ -1,7 +1,8 @@
-import { chmod, stat } from 'fs/promises'
+import { chmod, mkdir, stat } from 'fs/promises'
 import { dirname, join } from 'path'
 import { BrowserWindow } from 'electron'
 import { spawn, type IPty } from 'node-pty'
+import { builderAttachmentDir } from './attachments'
 import { builderKickoff, isSessionFolder } from './build'
 import { findClaude, pathEnv } from './planner'
 import { getSession, patchSession } from './sessions'
@@ -80,10 +81,18 @@ export async function openBuilder(
     throw new Error('This session is still planning.')
   }
 
+  // Dropped files are copied here; Claude Code may read this folder and nothing else outside cwd.
+  // `--add-dir` takes several values, so it goes first and the next option ends its list.
+  const attachments = builderAttachmentDir(sessionId)
+  await mkdir(attachments, { recursive: true })
   const resume = Boolean(session.builderStartedAt)
-  const args = resume
-    ? ['--resume', session.builderSessionId]
-    : ['--session-id', session.builderSessionId, await builderKickoff(root, session)]
+  const args = [
+    '--add-dir',
+    attachments,
+    ...(resume
+      ? ['--resume', session.builderSessionId]
+      : ['--session-id', session.builderSessionId, await builderKickoff(root, session)])
+  ]
 
   await ensureSpawnHelper()
   const pty = spawn(await findClaude(), args, {

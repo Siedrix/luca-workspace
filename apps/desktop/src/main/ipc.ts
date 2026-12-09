@@ -23,7 +23,7 @@ import { moveToBranch } from './move'
 import { openPullRequest, pushToEnv } from './qa'
 import { cloneOrgRepo, missingOrgRepos } from './github'
 import { branchStatus } from './changes'
-import { pickAttachmentFiles, saveAttachments } from './attachments'
+import { pickAttachmentFiles, saveAttachments, stageBuilderAttachments } from './attachments'
 import {
   clearLinearApiKey,
   getLinearInitiative,
@@ -73,6 +73,13 @@ export function registerIpcHandlers(): void {
       throw new Error('Attachments must be a list of file paths.')
     }
     return saveAttachments(await requireWorkspace(), String(sessionId), paths)
+  })
+
+  ipcMain.handle('attachments:stage-builder', async (_event, sessionId, paths: unknown) => {
+    if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) {
+      throw new Error('Attachments must be a list of file paths.')
+    }
+    return stageBuilderAttachments(await requireWorkspace(), String(sessionId), paths)
   })
 
   ipcMain.handle('settings:set-workspace', async (_event, path: unknown) => {

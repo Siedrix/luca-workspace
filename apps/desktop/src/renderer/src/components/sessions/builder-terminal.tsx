@@ -13,11 +13,14 @@ let ready: Promise<void> | null = null
  * process lives in the main process, so switching sessions keeps it running; coming back
  * redraws its recent output.
  *
- * The parent attaches files through `control`: their quoted paths are typed at the prompt, as when
- * dropping a file on any terminal. Claude Code turns image paths into attachments itself.
+ * The parent attaches files through `control`. They are copied into the session's temp folder
+ * (the only outside folder Claude Code may read), then the copies' quoted paths are typed at the
+ * prompt, as when dropping a file on any terminal. Claude Code turns image paths into
+ * attachments itself.
  */
 export interface BuilderTerminalControl {
-  insertPaths: (paths: string[]) => void
+  /** Rejects if the files can't be copied (a folder, too large, …); nothing is typed then. */
+  insertPaths: (paths: string[]) => Promise<void>
 }
 
 export function BuilderTerminal({
@@ -113,9 +116,10 @@ export function BuilderTerminal({
   useImperativeHandle(
     control,
     () => ({
-      insertPaths: (paths) => {
+      insertPaths: async (paths) => {
         if (status !== 'running' || paths.length === 0) return
-        window.api.writeBuilder(sessionId, `${paths.map(shellQuote).join(' ')} `)
+        const staged = await window.api.stageBuilderAttachments(sessionId, paths)
+        window.api.writeBuilder(sessionId, `${staged.map(shellQuote).join(' ')} `)
         termRef.current?.focus()
       }
     }),

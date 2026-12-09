@@ -1,4 +1,5 @@
 import { copyFile, mkdir, readdir, stat } from 'fs/promises'
+import { tmpdir } from 'os'
 import { basename, extname, isAbsolute, join } from 'path'
 import { BrowserWindow, dialog } from 'electron'
 import { getSession } from './sessions'
@@ -27,16 +28,19 @@ function uniqueName(name: string, taken: Set<string>): string {
 }
 
 /**
- * Copies files the user attached into `docs/attachments/<sessionId>/` in the work folder, so the
- * planner (whose cwd is the work folder) can `Read` them. Returns the work-folder-relative paths.
+ * The builder's attachment folder for a session, under the OS temp folder. Claude Code gets
+ * `--add-dir` for it, so it can read what was dropped without access to where the files came
+ * from (Downloads, Desktop, …).
  */
-export async function saveAttachments(
-  root: string,
-  sessionId: string,
-  sourcePaths: string[]
-): Promise<string[]> {
-  if (!(await getSession(root, sessionId))) throw new Error('That session no longer exists.')
-  if (sourcePaths.length === 0) return []
+export function builderAttachmentDir(sessionId: string): string {
+  return join(tmpdir(), 'workspace-attachments', sessionId)
+}
+
+/**
+ * Copies `sourcePaths` into `dir` after checking them all. Returns the new file names, made safe
+ * and unique within `dir`.
+ */
+async function copyInto(dir: string, sourcePaths: string[]): Promise<string[]> {
   if (sourcePaths.length > MAX_FILES) {
     throw new Error(`You can attach up to ${MAX_FILES} files at a time.`)
   }
@@ -59,20 +63,53 @@ export async function saveAttachments(
     }
   }
 
-  const relDir = join('docs', 'attachments', sessionId)
-  const dir = join(root, relDir)
   await mkdir(dir, { recursive: true })
   const taken = new Set(await readdir(dir))
 
-  const saved: string[] = []
+  const names: string[] = []
   for (const source of sourcePaths) {
     const name = uniqueName(safeName(basename(source)), taken)
     taken.add(name)
     await copyFile(source, join(dir, name))
-    // Forward slashes: the path goes into a chat message, not a syscall.
-    saved.push(`docs/attachments/${sessionId}/${name}`)
+    names.push(name)
   }
-  return saved
+  return names
+}
+
+async function requireSession(root: string, sessionId: string): Promise<void> {
+  if (!(await getSession(root, sessionId))) throw new Error('That session no longer exists.')
+}
+
+/**
+ * Copies files the user attached into `docs/attachments/<sessionId>/` in the work folder, so the
+ * planner (whose cwd is the work folder) can `Read` them. Returns the work-folder-relative paths.
+ */
+export async function saveAttachments(
+  root: string,
+  sessionId: string,
+  sourcePaths: string[]
+): Promise<string[]> {
+  await requireSession(root, sessionId)
+  if (sourcePaths.length === 0) return []
+  const names = await copyInto(join(root, 'docs', 'attachments', sessionId), sourcePaths)
+  // Forward slashes: the paths go into a chat message, not a syscall.
+  return names.map((name) => `docs/attachments/${sessionId}/${name}`)
+}
+
+/**
+ * Copies files for the builder into the session's temp folder (`builderAttachmentDir`) and
+ * returns their absolute paths there, to type into Claude Code.
+ */
+export async function stageBuilderAttachments(
+  root: string,
+  sessionId: string,
+  sourcePaths: string[]
+): Promise<string[]> {
+  await requireSession(root, sessionId)
+  if (sourcePaths.length === 0) return []
+  const dir = builderAttachmentDir(sessionId)
+  const names = await copyInto(dir, sourcePaths)
+  return names.map((name) => join(dir, name))
 }
 
 /** Native file picker for attachments. Empty when cancelled. */

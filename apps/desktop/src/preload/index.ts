@@ -29,6 +29,8 @@ const api: AppApi = {
   },
   pickAttachments: () => ipcRenderer.invoke('attachments:pick'),
   saveAttachments: (sessionId, paths) => ipcRenderer.invoke('attachments:save', sessionId, paths),
+  stageBuilderAttachments: (sessionId, paths) =>
+    ipcRenderer.invoke('attachments:stage-builder', sessionId, paths),
   sendPlannerMessage: (sessionId, text) => ipcRenderer.invoke('planner:send', sessionId, text),
   stopPlanner: (sessionId) => ipcRenderer.invoke('planner:stop', sessionId),
   runningPlanners: () => ipcRenderer.invoke('planner:running'),

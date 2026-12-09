@@ -6,11 +6,14 @@ import {
   GitBranch,
   GitCommit,
   GitPullRequest,
-  Paperclip
+  Paperclip,
+  TriangleAlert,
+  X
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useBranchStatus } from '@/hooks/use-branch-status'
 import { useFileDrop } from '@/hooks/use-file-drop'
+import { ipcErrorMessage } from '@/lib/errors'
 import { changesSummary } from '@/lib/changes'
 import { cn } from '@/lib/utils'
 import { repoHasEnvs, type Session } from '../../../../shared/types'
@@ -59,8 +62,16 @@ export function SessionBuild({
   const terminal = useRef<BuilderTerminalControl>(null)
   const [terminalRunning, setTerminalRunning] = useState(false)
   const canAttach = active && terminalRunning
-  const attach = (paths: string[]): void => terminal.current?.insertPaths(paths)
-  const { dragging, handlers } = useFileDrop(attach, canAttach)
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const attach = async (paths: string[]): Promise<void> => {
+    setAttachError(null)
+    try {
+      await terminal.current?.insertPaths(paths)
+    } catch (err) {
+      setAttachError(ipcErrorMessage(err))
+    }
+  }
+  const { dragging, handlers } = useFileDrop((paths) => void attach(paths), canAttach)
   const pick = async (): Promise<void> => attach(await window.api.pickAttachments())
 
   return (
@@ -170,6 +181,24 @@ export function SessionBuild({
           <PhaseBadge phase={session.phase} />
         </div>
       </header>
+
+      {attachError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-6 py-2 text-sm"
+        >
+          <TriangleAlert className="size-4 shrink-0 text-destructive" />
+          <p className="min-w-0 flex-1 truncate">{attachError}</p>
+          <button
+            type="button"
+            onClick={() => setAttachError(null)}
+            aria-label="Dismiss"
+            className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
 
       <div {...handlers} className="relative flex min-h-0 flex-1">
         {dragging && (
