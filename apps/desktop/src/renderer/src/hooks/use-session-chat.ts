@@ -133,15 +133,61 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-/** Sends `text` to the session's planner. The user message is saved first. */
-export async function sendToPlanner(sessionId: string, text: string): Promise<void> {
-  appendChat(sessionId, { role: 'user', text })
+/**
+ * Sends `text` to the session's planner. The user message is saved first.
+ *
+ * `files` (absolute paths) are copied into the work folder first and listed under the message,
+ * so the planner can `Read` them. If copying fails nothing is sent: the error shows in the chat
+ * and the promise rejects, so the composer keeps the draft.
+ */
+export async function sendToPlanner(
+  sessionId: string,
+  text: string,
+  files: string[] = []
+): Promise<void> {
+  let saved: string[] = []
+  if (files.length > 0) {
+    try {
+      saved = await window.api.saveAttachments(sessionId, files)
+    } catch (err) {
+      setLive(sessionId, { error: ipcErrorMessage(err) })
+      throw err
+    }
+  }
+  const message = withAttachments(text, saved)
+  if (!message) return
+  appendChat(sessionId, { role: 'user', text: message })
   setLive(sessionId, { running: true, activity: null, error: null })
   try {
-    await window.api.sendPlannerMessage(sessionId, text)
+    await window.api.sendPlannerMessage(sessionId, message)
   } catch (err) {
     setLive(sessionId, { running: false, error: ipcErrorMessage(err) })
   }
+}
+
+const ATTACHED_HEADER = 'Attached files:'
+
+/** `text` plus an "Attached files:" list of work-folder-relative paths. */
+function withAttachments(text: string, paths: string[]): string {
+  if (paths.length === 0) return text
+  const block = [ATTACHED_HEADER, ...paths.map((p) => `- ${p}`)].join('\n')
+  return text ? `${text}\n\n${block}` : block
+}
+
+/** Splits a user message into its text and the attachment paths `withAttachments` added. */
+export function splitAttachments(message: string): { text: string; files: string[] } {
+  const at = message.lastIndexOf(ATTACHED_HEADER)
+  if (at === -1 || (at > 0 && !message.slice(0, at).endsWith('\n\n'))) {
+    return { text: message, files: [] }
+  }
+  const lines = message
+    .slice(at + ATTACHED_HEADER.length)
+    .split('\n')
+    .filter(Boolean)
+  if (!lines.every((line) => line.startsWith('- docs/attachments/'))) {
+    return { text: message, files: [] }
+  }
+  return { text: message.slice(0, at).trimEnd(), files: lines.map((line) => line.slice(2)) }
 }
 
 export function useSessionChat(sessionId: string): {
@@ -149,14 +195,17 @@ export function useSessionChat(sessionId: string): {
   running: boolean
   activity: string | null
   error: string | null
-  send: (text: string) => Promise<void>
+  send: (text: string, files?: string[]) => Promise<void>
   stop: () => void
 } {
   // `version` changes on every chat or live update; the reads below are cheap.
   useSyncExternalStore(subscribe, () => version)
   const state = live.get(sessionId) ?? IDLE
 
-  const send = useCallback((text: string) => sendToPlanner(sessionId, text), [sessionId])
+  const send = useCallback(
+    (text: string, files: string[] = []) => sendToPlanner(sessionId, text, files),
+    [sessionId]
+  )
   const stop = useCallback(() => void window.api.stopPlanner(sessionId), [sessionId])
 
   return { messages: readChat(sessionId), ...state, send, stop }

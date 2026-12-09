@@ -7,6 +7,7 @@ import { SessionSidebar } from '@/components/sessions/session-sidebar'
 import { sendToPlanner } from '@/hooks/use-session-chat'
 import { useSessions } from '@/hooks/use-sessions'
 import { ipcErrorMessage } from '@/lib/errors'
+import { fileName } from '@/lib/file-drop'
 import type { Session } from '../../../shared/types'
 
 /** Turns the first message into a short session title. */
@@ -93,11 +94,14 @@ function NewSession({
 }): React.JSX.Element {
   const [error, setError] = useState<string | null>(null)
 
-  const start = async (text: string): Promise<void> => {
+  const start = async (text: string, files: string[]): Promise<void> => {
     setError(null)
     try {
-      const session = await window.api.createSession({ title: titleFrom(text) })
-      void sendToPlanner(session.id, text)
+      const session = await window.api.createSession({
+        title: titleFrom(text || fileName(files[0] ?? ''))
+      })
+      // A failure to copy the files shows in the new session's chat.
+      sendToPlanner(session.id, text, files).catch(() => {})
       await onCreated(session)
     } catch (err) {
       setError(ipcErrorMessage(err))

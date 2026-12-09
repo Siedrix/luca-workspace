@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { AppApi, BuilderTerminalEvent, PlannerEvent } from '../shared/types'
 
@@ -20,6 +20,17 @@ const api: AppApi = {
     ipcRenderer.invoke('sessions:branch-status', sessionId, fetch),
   openPullRequest: (sessionId) => ipcRenderer.invoke('sessions:open-pull-request', sessionId),
   pushToEnv: (sessionId, env) => ipcRenderer.invoke('sessions:push-to-env', sessionId, env),
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file)
+    } catch {
+      return ''
+    }
+  },
+  pickAttachments: () => ipcRenderer.invoke('attachments:pick'),
+  saveAttachments: (sessionId, paths) => ipcRenderer.invoke('attachments:save', sessionId, paths),
+  stageBuilderAttachments: (sessionId, paths) =>
+    ipcRenderer.invoke('attachments:stage-builder', sessionId, paths),
   sendPlannerMessage: (sessionId, text) => ipcRenderer.invoke('planner:send', sessionId, text),
   stopPlanner: (sessionId) => ipcRenderer.invoke('planner:stop', sessionId),
   runningPlanners: () => ipcRenderer.invoke('planner:running'),

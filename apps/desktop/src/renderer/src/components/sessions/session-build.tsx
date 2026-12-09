@@ -1,10 +1,23 @@
-import { useState } from 'react'
-import { ExternalLink, FileText, GitBranch, GitCommit, GitPullRequest } from 'lucide-react'
+import { useRef, useState } from 'react'
+import {
+  ExternalLink,
+  FileInput,
+  FileText,
+  GitBranch,
+  GitCommit,
+  GitPullRequest,
+  Paperclip,
+  TriangleAlert,
+  X
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { useBranchStatus } from '@/hooks/use-branch-status'
+import { useFileDrop } from '@/hooks/use-file-drop'
+import { ipcErrorMessage } from '@/lib/errors'
 import { changesSummary } from '@/lib/changes'
 import { cn } from '@/lib/utils'
 import { repoHasEnvs, type Session } from '../../../../shared/types'
-import { BuilderTerminal } from './builder-terminal'
+import { BuilderTerminal, type BuilderTerminalControl } from './builder-terminal'
 import { ChangesPanel } from './changes-panel'
 import { MoveToBranch } from './move-to-branch'
 import { PhaseBadge } from './phase'
@@ -45,9 +58,40 @@ export function SessionBuild({
   }
   const toggle = (next: 'plan' | 'changes'): void => setPanel((p) => (p === next ? null : next))
 
+  // Files dropped anywhere under the header, or picked with the paperclip, go to the terminal.
+  const terminal = useRef<BuilderTerminalControl>(null)
+  const [terminalRunning, setTerminalRunning] = useState(false)
+  const canAttach = active && terminalRunning
+  const [attachError, setAttachError] = useState<string | null>(null)
+  const attach = async (paths: string[]): Promise<void> => {
+    setAttachError(null)
+    try {
+      await terminal.current?.insertPaths(paths)
+    } catch (err) {
+      setAttachError(ipcErrorMessage(err))
+    }
+  }
+  const { dragging, handlers } = useFileDrop((paths) => void attach(paths), canAttach)
+  const pick = async (): Promise<void> => attach(await window.api.pickAttachments())
+
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b px-6">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="-ml-2 shrink-0"
+          disabled={!canAttach}
+          onClick={() => void pick()}
+          aria-label="Attach files"
+          title={
+            canAttach
+              ? 'Attach files: types their paths into Claude Code'
+              : 'Claude Code is not running'
+          }
+        >
+          <Paperclip />
+        </Button>
         <h1 className="min-w-0 truncate text-sm font-medium">{session.title}</h1>
         {session.repo && (
           <span
@@ -138,10 +182,38 @@ export function SessionBuild({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      {attachError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center gap-2 border-b bg-destructive/10 px-6 py-2 text-sm"
+        >
+          <TriangleAlert className="size-4 shrink-0 text-destructive" />
+          <p className="min-w-0 flex-1 truncate">{attachError}</p>
+          <button
+            type="button"
+            onClick={() => setAttachError(null)}
+            aria-label="Dismiss"
+            className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
+        </div>
+      )}
+
+      <div {...handlers} className="relative flex min-h-0 flex-1">
+        {dragging && (
+          <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-ring/60 bg-background/70 text-sm font-medium text-muted-foreground backdrop-blur-[1px]">
+            <FileInput className="size-4" /> Drop to insert the file paths into Claude Code
+          </div>
+        )}
         {active ? (
           // A new key after the move restarts the terminal in the repo, resuming the conversation.
-          <BuilderTerminal key={`${session.id}:${session.phase}`} sessionId={session.id} />
+          <BuilderTerminal
+            key={`${session.id}:${session.phase}`}
+            sessionId={session.id}
+            control={terminal}
+            onRunningChange={setTerminalRunning}
+          />
         ) : (
           <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
             This session is archived.

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { FitAddon, init, Terminal } from 'ghostty-web'
 import { Loader2, Play, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ipcErrorMessage } from '@/lib/errors'
+import { shellQuote } from '@/lib/file-drop'
 
 /** The WASM terminal core loads once for the whole app. */
 let ready: Promise<void> | null = null
@@ -11,9 +12,29 @@ let ready: Promise<void> | null = null
  * The session's builder: real Claude Code in a pty, drawn with Ghostty's terminal core. The
  * process lives in the main process, so switching sessions keeps it running; coming back
  * redraws its recent output.
+ *
+ * The parent attaches files through `control`. They are copied into the session's temp folder
+ * (the only outside folder Claude Code may read), then the copies' paths are pasted at the
+ * prompt, as when dropping a file on any terminal. Claude Code turns pasted image paths into
+ * `[Image #n]` attachments itself.
  */
-export function BuilderTerminal({ sessionId }: { sessionId: string }): React.JSX.Element {
+export interface BuilderTerminalControl {
+  /** Rejects if the files can't be copied (a folder, too large, …); nothing is typed then. */
+  insertPaths: (paths: string[]) => Promise<void>
+}
+
+export function BuilderTerminal({
+  sessionId,
+  control,
+  onRunningChange
+}: {
+  sessionId: string
+  control?: React.Ref<BuilderTerminalControl>
+  /** Whether Claude Code is running, so files can be inserted. */
+  onRunningChange?: (running: boolean) => void
+}): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
+  const termRef = useRef<Terminal | null>(null)
   const [status, setStatus] = useState<'starting' | 'running' | 'exited' | 'error'>('starting')
   const [error, setError] = useState<string | null>(null)
   // Bumped to start Claude Code again (resuming the conversation) after it exits.
@@ -41,6 +62,7 @@ export function BuilderTerminal({ sessionId }: { sessionId: string }): React.JSX
       fit = new FitAddon()
       term.loadAddon(fit)
       term.open(host)
+      termRef.current = term
       fit.fit()
       fit.observeResize()
 
@@ -83,12 +105,35 @@ export function BuilderTerminal({ sessionId }: { sessionId: string }): React.JSX
 
     return () => {
       disposed = true
+      termRef.current = null
       for (const cleanup of cleanups) cleanup()
       fit?.dispose()
       term?.dispose()
       host.replaceChildren()
     }
   }, [sessionId, attempt])
+
+  useImperativeHandle(
+    control,
+    () => ({
+      insertPaths: async (paths) => {
+        if (status !== 'running' || paths.length === 0) return
+        const staged = await window.api.stageBuilderAttachments(sessionId, paths)
+        const term = termRef.current
+        if (!term) return
+        // As a paste (bracketed, since Claude Code turns that mode on), like a drop on any
+        // terminal: Claude Code then swaps image paths for `[Image #n]`. Typed keys stay text.
+        term.paste(staged.map(shellQuote).join(' '))
+        term.focus()
+      }
+    }),
+    [sessionId, status]
+  )
+
+  useEffect(() => {
+    onRunningChange?.(status === 'running')
+  }, [status, onRunningChange])
+  useEffect(() => () => onRunningChange?.(false), [onRunningChange])
 
   const restart = (): void => {
     setError(null)
