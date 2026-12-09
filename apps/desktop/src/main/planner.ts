@@ -4,7 +4,9 @@ import { access, mkdir, readFile } from 'fs/promises'
 import { homedir } from 'os'
 import { isAbsolute, join, relative, resolve, sep } from 'path'
 import { BrowserWindow } from 'electron'
+import { flagSession } from './attention'
 import { getSession, patchSession } from './sessions'
+import { hasQuestionsBlock } from '../shared/questions'
 import { scanWorkspace } from './workspace'
 import type { PlannerEvent, Session } from '../shared/types'
 
@@ -269,6 +271,8 @@ export async function sendPlannerMessage(
   const pendingWrites = new Map<string, { plan: string; tool: string }>()
   // Blocks already sent to the renderer this turn.
   const seen = new Set<string>()
+  // The turn's last reply, to tell a finished turn from one waiting on answers.
+  let lastText = ''
   let resultError: string | null = null
   let gotResult = false
   let stderr = ''
@@ -284,6 +288,7 @@ export async function sendPlannerMessage(
       for (const block of (message.content ?? []) as Record<string, unknown>[]) {
         if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
           const text = block.text.trim()
+          lastText = text
           // Stable id, so a block that arrives twice is shown once.
           const id = `${message.id ?? 'msg'}:${text}`
           if (seen.has(id)) continue
@@ -388,6 +393,12 @@ export async function sendPlannerMessage(
     }
 
     emit({ sessionId, kind: 'done', error, planPath: session.planPath, stopped: wasStopped })
+
+    // The user pressed Stop, so they already know; otherwise tell them how the turn ended.
+    if (wasStopped) return
+    if (error) await flagSession(root, sessionId, 'error', error)
+    else if (hasQuestionsBlock(lastText)) await flagSession(root, sessionId, 'question')
+    else await flagSession(root, sessionId, 'done')
   }
 
   child.on('error', (err) => void finish(err, null))

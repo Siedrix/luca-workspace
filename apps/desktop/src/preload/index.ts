@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { AppApi, BuilderTerminalEvent, PlannerEvent } from '../shared/types'
+import type {
+  AppApi,
+  Attention,
+  AttentionOpen,
+  BuilderTerminalEvent,
+  PlannerEvent
+} from '../shared/types'
 
 const api: AppApi = {
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -52,6 +58,20 @@ const api: AppApi = {
       listener(data)
     ipcRenderer.on('terminal:event', handler)
     return () => ipcRenderer.removeListener('terminal:event', handler)
+  },
+  listAttention: () => ipcRenderer.invoke('attention:list'),
+  setViewing: (sessionId) => ipcRenderer.send('attention:viewing', sessionId),
+  onAttentionChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, flags: Attention[]): void =>
+      listener(flags)
+    ipcRenderer.on('attention:changed', handler)
+    return () => ipcRenderer.removeListener('attention:changed', handler)
+  },
+  onAttentionOpen: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, target: AttentionOpen): void =>
+      listener(target)
+    ipcRenderer.on('attention:open', handler)
+    return () => ipcRenderer.removeListener('attention:open', handler)
   },
   openPlan: (sessionId, path) => ipcRenderer.invoke('sessions:open-plan', sessionId, path),
   readPlan: (sessionId, path) => ipcRenderer.invoke('sessions:read-plan', sessionId, path),

@@ -3,7 +3,9 @@ import { dirname, join } from 'path'
 import { BrowserWindow } from 'electron'
 import { spawn, type IPty } from 'node-pty'
 import { builderAttachmentDir } from './attachments'
+import { flagSession } from './attention'
 import { builderKickoff, isSessionFolder } from './build'
+import { BUILDER_HOOK_SETTINGS, hookFile, resetHookFile } from './builder-hooks'
 import { findClaude, pathEnv } from './planner'
 import { getSession, patchSession } from './sessions'
 import { scanWorkspace } from './workspace'
@@ -18,6 +20,9 @@ interface Builder {
 }
 
 const builders = new Map<string, Builder>()
+
+/** Builders the user stopped, so their exit isn't reported as an error. */
+const stopping = new Set<string>()
 
 function emit(event: BuilderTerminalEvent): void {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('terminal:event', event)
@@ -82,11 +87,16 @@ export async function openBuilder(
   }
 
   // Dropped files are copied here; Claude Code may read this folder and nothing else outside cwd.
-  // `--add-dir` takes several values, so it goes first and the next option ends its list.
+  // `--add-dir` takes several values, so the next option ends its list.
   const attachments = builderAttachmentDir(sessionId)
   await mkdir(attachments, { recursive: true })
+  // Hooks report finished turns and prompts waiting on the user (see builder-hooks.ts). Old lines
+  // are dropped first so they aren't replayed.
+  await resetHookFile(sessionId)
   const resume = Boolean(session.builderStartedAt)
   const args = [
+    '--settings',
+    BUILDER_HOOK_SETTINGS,
     '--add-dir',
     attachments,
     ...(resume
@@ -100,7 +110,13 @@ export async function openBuilder(
     cols: Math.max(20, cols | 0),
     rows: Math.max(5, rows | 0),
     cwd,
-    env: { ...process.env, PATH: pathEnv(), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+    env: {
+      ...process.env,
+      PATH: pathEnv(),
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      LUCA_HOOK_FILE: hookFile(sessionId)
+    }
   })
   const builder: Builder = { pty, output: '' }
   builders.set(sessionId, builder)
@@ -115,7 +131,11 @@ export async function openBuilder(
   })
   pty.onExit(({ exitCode }) => {
     if (builders.get(sessionId) === builder) builders.delete(sessionId)
+    const requested = stopping.delete(sessionId)
     emit({ sessionId, kind: 'exit', code: exitCode })
+    if (!requested && exitCode !== 0) {
+      void flagSession(root, sessionId, 'error', `Builder exited with code ${exitCode}`)
+    }
   })
 
   return { output: '', running: true }
@@ -131,7 +151,10 @@ export function resizeBuilder(sessionId: string, cols: number, rows: number): vo
 }
 
 export function stopBuilder(sessionId: string): void {
-  builders.get(String(sessionId))?.pty.kill()
+  const builder = builders.get(String(sessionId))
+  if (!builder) return
+  stopping.add(String(sessionId))
+  builder.pty.kill()
 }
 
 /** Stops the builder and resolves once its process has exited (or after `timeoutMs`). */
@@ -147,12 +170,16 @@ export function stopBuilderAndWait(sessionId: string, timeoutMs = 5000): Promise
       clearTimeout(timer)
       done()
     })
+    stopping.add(String(sessionId))
     builder.pty.kill()
   })
 }
 
 export function stopAllBuilders(): void {
-  for (const builder of builders.values()) builder.pty.kill()
+  for (const [sessionId, builder] of builders) {
+    stopping.add(sessionId)
+    builder.pty.kill()
+  }
 }
 
 export function runningBuilders(): string[] {

@@ -1,3 +1,5 @@
+import { QUESTIONS_BLOCK as BLOCK } from '../../../shared/questions'
+
 /** One option the planner offers for a question. */
 export interface QuestionOption {
   label: string
@@ -19,7 +21,6 @@ export interface QuestionsReply {
   after: string
 }
 
-const BLOCK = /```questions[^\n]*\n([\s\S]*?)```/
 
 function str(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
