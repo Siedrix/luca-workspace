@@ -6,10 +6,17 @@ import { isAbsolute, join, relative, resolve, sep } from 'path'
 import { BrowserWindow } from 'electron'
 import { getSession, patchSession } from './sessions'
 import { scanWorkspace } from './workspace'
+import { sessionKind } from '../shared/types'
 import type { PlannerEvent, Session } from '../shared/types'
 
 /** Where plans live, relative to the work folder. */
 export const PLANS_DIR = join('docs', 'plans')
+
+/** Where research reports go by default, relative to the work folder. */
+export const RESEARCH_DIR = join('docs', 'research')
+
+/** Folders under docs/ that research sessions must never write to. */
+const RESEARCH_FORBIDDEN = [PLANS_DIR, join('docs', 'attachments')]
 
 /** Read-only git subcommands the planner may run. */
 const GIT_READ = ['status', 'log', 'diff', 'show', 'branch', 'fetch', 'remote -v', 'ls-files']
@@ -38,17 +45,21 @@ const GH_COMMANDS = [
 /** Repo folder names that are safe to put inside a permission rule. */
 const SAFE_NAME = /^[\w.-]+$/
 
+const WRITE_TOOLS = ['Write', 'Edit', 'MultiEdit']
+
 /**
- * What the planner may do. Claude Code runs in `dontAsk` mode, so anything not listed here is
- * denied without a prompt: it can read everything but write only inside docs/plans.
+ * What the agent may do. Claude Code runs in `dontAsk` mode, so anything not listed here is
+ * denied without a prompt: it can read everything but write only inside docs/plans (coding) or
+ * docs/ (research; see `disallowedTools`).
  *
  * Claude Code doesn't match a `*` in the middle of a Bash rule, so `git -C <repo> log` gets one
  * rule per repo instead of `git -C * log`.
  */
-function allowedTools(repos: string[]): string[] {
+function allowedTools(repos: string[], research: boolean): string[] {
   const perRepo = repos
     .filter((name) => SAFE_NAME.test(name))
     .flatMap((name) => GIT_READ.map((cmd) => `Bash(git -C ${name} ${cmd}:*)`))
+  const writable = research ? 'docs' : PLANS_DIR
   return [
     'Read',
     'Glob',
@@ -57,17 +68,50 @@ function allowedTools(repos: string[]): string[] {
     'WebSearch',
     'WebFetch',
     'TodoWrite',
-    `Write(${PLANS_DIR}/**)`,
-    `Edit(${PLANS_DIR}/**)`,
-    `MultiEdit(${PLANS_DIR}/**)`,
+    ...WRITE_TOOLS.map((tool) => `${tool}(${writable}/**)`),
     ...GH_COMMANDS.map((cmd) => `Bash(${cmd}:*)`),
     ...perRepo
   ]
 }
 
+/** Deny rules win over allow rules, so research can't write plans or attachments. */
+function disallowedTools(): string[] {
+  return RESEARCH_FORBIDDEN.flatMap((dir) => WRITE_TOOLS.map((tool) => `${tool}(${dir}/**)`))
+}
+
 function today(): string {
   return new Date().toISOString().slice(0, 10)
 }
+
+/** How the agent may use Bash; shared by the planning and research prompts. */
+const BASH_RULES = [
+  'Use Bash as little as possible. The user reviews every command you run, so:',
+  "- Use Read, Glob and Grep for anything about files: listing folders, finding files, reading code and config, and reading a repo's .git/config for its remote. Never use Bash for these.",
+  '- Use Bash only for what those tools cannot do: talking to GitHub with gh, and git history.',
+  '- Run one command per Bash call and wait for its result before the next. Never run Bash calls in parallel.',
+  '- Each command must be ONE simple command run from the work folder: no `cd`, `&&`, `;`, pipes, loops, subshells or redirects. Anything else is denied.',
+  '- Before each command, say in one short sentence why you are running it.',
+  'The commands that work:',
+  `- \`gh repo clone <owner>/<repo>\` to download a repository into the work folder (always clone a fresh copy to get the latest)`,
+  `- read-only gh: ${GH_COMMANDS.filter((c) => c !== 'gh repo clone').join(', ')}`,
+  `- read-only git in a repo folder: \`git -C <repo> ${GIT_READ.join('|')} ...\` (repos cloned during this turn work from the next message)`,
+  'If a command is denied, use a simpler one or a file tool instead. Bash is not blocked as a whole.'
+].join('\n')
+
+/** How the agent asks the user questions the app shows as pickers. */
+const QUESTIONS_RULES = [
+  'When you need answers from the user before you can write or change the plan or report, ask them in a `questions` block instead of a numbered list. The app shows it as pickers and sends the answers back as the next message. The block is a fenced code block with the language `questions` holding a JSON array, for example:',
+  '```questions',
+  '[{"header":"Screen","question":"Which screen gets the icon?","multiSelect":false,"options":[{"label":"Programa Luca (Recommended)","description":"views/ProgramaLuca/ProgramaLucaPage.tsx: one section per course and week"},{"label":"My Classes","description":"Also uses accordions"}]}]',
+  '```',
+  'Rules for the block:',
+  '- 1 to 4 questions, each with 2 to 4 options. Put the option you recommend first and add " (Recommended)" to its label.',
+  '- `header` is a short chip label of at most 12 characters. `label` is 1 to 5 words; put file paths and trade-offs in `description`. Markdown inline code in `description` is fine.',
+  '- Set `multiSelect` to true only when several options can be picked together.',
+  '- Do not add an "Other" option; the app always offers a free-text answer.',
+  '- Use only one block per reply, and put it at the end. Before it, say in one or two sentences what you found; do not repeat the questions in prose.',
+  '- After the block, stop and wait for the answers.'
+].join('\n')
 
 /** The planner's system prompt, built here so the renderer can't change it. */
 export function plannerPrompt(root: string, session: Session): string {
@@ -79,33 +123,27 @@ export function plannerPrompt(root: string, session: Session): string {
     'Your job is to research and talk the change through with the user, then write a plan. Do not implement anything: a separate builder does that once planning is done.',
     plan,
     `You can read any file and search the web. You cannot write or edit anything outside ${PLANS_DIR}/; those attempts are denied.`,
-    [
-      'Use Bash as little as possible. The user reviews every command you run, so:',
-      "- Use Read, Glob and Grep for anything about files: listing folders, finding files, reading code and config, and reading a repo's .git/config for its remote. Never use Bash for these.",
-      '- Use Bash only for what those tools cannot do: talking to GitHub with gh, and git history.',
-      '- Run one command per Bash call and wait for its result before the next. Never run Bash calls in parallel.',
-      '- Each command must be ONE simple command run from the work folder: no `cd`, `&&`, `;`, pipes, loops, subshells or redirects. Anything else is denied.',
-      '- Before each command, say in one short sentence why you are running it.',
-      'The commands that work:',
-      `- \`gh repo clone <owner>/<repo>\` to download a repository into the work folder (always clone a fresh copy to get the latest)`,
-      `- read-only gh: ${GH_COMMANDS.filter((c) => c !== 'gh repo clone').join(', ')}`,
-      `- read-only git in a repo folder: \`git -C <repo> ${GIT_READ.join('|')} ...\` (repos cloned during this turn work from the next message)`,
-      'If a command is denied, use a simpler one or a file tool instead. Bash is not blocked as a whole.'
-    ].join('\n'),
-    [
-      'When you need answers from the user before you can write or change the plan, ask them in a `questions` block instead of a numbered list. The app shows it as pickers and sends the answers back as the next message. The block is a fenced code block with the language `questions` holding a JSON array, for example:',
-      '```questions',
-      '[{"header":"Screen","question":"Which screen gets the icon?","multiSelect":false,"options":[{"label":"Programa Luca (Recommended)","description":"views/ProgramaLuca/ProgramaLucaPage.tsx: one section per course and week"},{"label":"My Classes","description":"Also uses accordions"}]}]',
-      '```',
-      'Rules for the block:',
-      '- 1 to 4 questions, each with 2 to 4 options. Put the option you recommend first and add " (Recommended)" to its label.',
-      '- `header` is a short chip label of at most 12 characters. `label` is 1 to 5 words; put file paths and trade-offs in `description`. Markdown inline code in `description` is fine.',
-      '- Set `multiSelect` to true only when several options can be picked together.',
-      '- Do not add an "Other" option; the app always offers a free-text answer.',
-      '- Use only one block per reply, and put it at the end. Before it, say in one or two sentences what you found; do not repeat the questions in prose.',
-      '- After the block, stop and wait for the answers.'
-    ].join('\n'),
+    BASH_RULES,
+    QUESTIONS_RULES,
     'Keep replies short. When you write or update the plan, say so and name the file.'
+  ].join('\n\n')
+}
+
+/** The research agent's system prompt, built here so the renderer can't change it. */
+export function researchPrompt(root: string, session: Session): string {
+  const docs = session.docPaths ?? []
+  const where = docs.length
+    ? `This session's documents are: ${docs.join(', ')}. Keep editing them; create a new one only if the user asks.`
+    : `Write the report to ${RESEARCH_DIR}/${today()}-<short-slug>.md, starting with a "# Title" line. If the user asks for a different folder, use it, as long as it is under docs/ and not ${PLANS_DIR} or docs/attachments.`
+  return [
+    `You are the research step of a session in the work folder ${root}. It holds several git repositories and a docs folder.`,
+    'Your job is to investigate the question with the user (code in the repos, the web, GitHub) and deliver the findings as a Markdown report. Do not change code.',
+    where,
+    'Write one report by default and keep editing it as the research moves on. Write additional documents only when the user asks for them.',
+    `You can read any file and search the web. You cannot write or edit anything outside docs/, nor inside ${PLANS_DIR}/ or docs/attachments/; those attempts are denied.`,
+    BASH_RULES,
+    QUESTIONS_RULES,
+    'Cite sources (file paths, URLs, PR numbers) in the report. Keep replies short; when you write or update a document, say so and name the file.'
   ].join('\n\n')
 }
 
@@ -170,6 +208,23 @@ export function planPathIn(root: string, path: string): string | null {
   return relative(root, absolute)
 }
 
+/**
+ * Returns `path` relative to the work folder if it is a Markdown file a research session may
+ * write: anywhere under docs/ except docs/plans and docs/attachments.
+ */
+export function researchDocPathIn(root: string, path: string): string | null {
+  const docsRoot = resolve(root, 'docs') + sep
+  const absolute = resolve(root, path)
+  if (!absolute.startsWith(docsRoot) || !absolute.toLowerCase().endsWith('.md')) return null
+  if (RESEARCH_FORBIDDEN.some((dir) => absolute.startsWith(resolve(root, dir) + sep))) return null
+  return relative(root, absolute)
+}
+
+/** The path checker for a session's own documents. */
+export function docPathChecker(session: Session): (root: string, path: string) => string | null {
+  return sessionKind(session) === 'research' ? researchDocPathIn : planPathIn
+}
+
 /** One line describing a tool call, e.g. "Reading luca-docs/README.md". */
 function describeTool(root: string, name: string, input: Record<string, unknown>): string {
   const rel = (p: unknown): string =>
@@ -196,24 +251,28 @@ function describeTool(root: string, name: string, input: Record<string, unknown>
   }
 }
 
-/** Reads a plan inside docs/plans. Returns null for anything outside it or unreadable. */
+/**
+ * Reads a document that `check` accepts (by default a plan inside docs/plans). Returns null for
+ * anything it rejects or that can't be read.
+ */
 export async function readPlan(
   root: string,
-  path: string
+  path: string,
+  check: (root: string, path: string) => string | null = planPathIn
 ): Promise<{ path: string; content: string } | null> {
-  const plan = planPathIn(root, path)
-  if (!plan) return null
+  const doc = check(root, path)
+  if (!doc) return null
   try {
-    return { path: plan, content: await readFile(join(root, plan), 'utf8') }
+    return { path: doc, content: await readFile(join(root, doc), 'utf8') }
   } catch {
     return null
   }
 }
 
-/** First "# Heading" of a plan, used as the session title. */
-async function planTitle(root: string, planPath: string): Promise<string | null> {
+/** First "# Heading" of a plan or report, used as the session title. */
+async function docTitle(root: string, docPath: string): Promise<string | null> {
   try {
-    const text = await readFile(join(root, planPath), 'utf8')
+    const text = await readFile(join(root, docPath), 'utf8')
     const match = text.match(/^#\s+(.+?)\s*#*\s*$/m)
     return match ? match[1].slice(0, 120) : null
   } catch {
@@ -239,8 +298,10 @@ export async function sendPlannerMessage(
   if (!session) throw new Error('Session not found.')
   if (session.archivedAt) throw new Error('This session is archived.')
   if (session.phase !== 'planning') throw new Error('This session is no longer planning.')
+  const research = sessionKind(session) === 'research'
+  const checkPath = docPathChecker(session)
 
-  await mkdir(join(root, PLANS_DIR), { recursive: true })
+  await mkdir(join(root, research ? RESEARCH_DIR : PLANS_DIR), { recursive: true })
 
   const args = [
     '-p',
@@ -250,9 +311,13 @@ export async function sendPlannerMessage(
     '--permission-mode',
     'dontAsk',
     '--allowedTools',
-    ...allowedTools((await scanWorkspace(root)).repos.map((r) => r.name)),
+    ...allowedTools(
+      (await scanWorkspace(root)).repos.map((r) => r.name),
+      research
+    ),
+    ...(research ? ['--disallowedTools', ...disallowedTools()] : []),
     '--append-system-prompt',
-    plannerPrompt(root, session),
+    research ? researchPrompt(root, session) : plannerPrompt(root, session),
     ...(session.plannerStartedAt ? ['--resume', sessionId] : ['--session-id', sessionId])
   ]
 
@@ -265,7 +330,7 @@ export async function sendPlannerMessage(
   // The message goes in on stdin, so text starting with "-" can't be read as a flag.
   child.stdin.end(text)
 
-  // Plan files this turn wrote, by tool call id, confirmed once the tool succeeds.
+  // Plan or research files this turn wrote, by tool call id, confirmed once the tool succeeds.
   const pendingWrites = new Map<string, { plan: string; tool: string }>()
   // Blocks already sent to the renderer this turn.
   const seen = new Set<string>()
@@ -304,7 +369,7 @@ export async function sendPlannerMessage(
             ['Write', 'Edit', 'MultiEdit'].includes(name) &&
             typeof input.file_path === 'string'
           ) {
-            const plan = planPathIn(root, input.file_path)
+            const plan = checkPath(root, input.file_path)
             if (plan) pendingWrites.set(String(block.id), { plan, tool: name })
           }
         }
@@ -315,12 +380,28 @@ export async function sendPlannerMessage(
         for (const block of content as Record<string, unknown>[]) {
           const write = pendingWrites.get(String(block.tool_use_id))
           if (block.type !== 'tool_result' || !write || block.is_error) continue
-          // The plan checker: link the first plan this session writes, and copy its title.
           let created = false
-          if (!session.planPath) {
+          if (research) {
+            // Link every new document; the first one is the main report and names the session.
+            const docs = session.docPaths ?? []
+            if (!docs.includes(write.plan)) {
+              created = true
+              session.docPaths = [...docs, write.plan]
+              const title = docs.length === 0 ? await docTitle(root, write.plan) : null
+              await patchSession(root, sessionId, (current) => {
+                const existing = current.docPaths ?? []
+                if (existing.includes(write.plan)) return {}
+                return {
+                  docPaths: [...existing, write.plan],
+                  ...(existing.length === 0 && title ? { title } : {})
+                }
+              }).catch(() => undefined)
+            }
+          } else if (!session.planPath) {
+            // The plan checker: link the first plan this session writes, and copy its title.
             session.planPath = write.plan
             created = true
-            const title = await planTitle(root, write.plan)
+            const title = await docTitle(root, write.plan)
             await patchSession(root, sessionId, (current) =>
               current.planPath ? {} : { planPath: write.plan, ...(title ? { title } : {}) }
             ).catch(() => undefined)
@@ -387,7 +468,13 @@ export async function sendPlannerMessage(
       error = stderr.trim().split('\n').pop() || `Claude Code exited with code ${code}.`
     }
 
-    emit({ sessionId, kind: 'done', error, planPath: session.planPath, stopped: wasStopped })
+    emit({
+      sessionId,
+      kind: 'done',
+      error,
+      planPath: research ? null : session.planPath,
+      stopped: wasStopped
+    })
   }
 
   child.on('error', (err) => void finish(err, null))

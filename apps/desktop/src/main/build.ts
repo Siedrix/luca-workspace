@@ -7,6 +7,7 @@ import { app } from 'electron'
 import { pathEnv, readPlan } from './planner'
 import { getSession, SESSION_BRANCH, stepSessionPhase } from './sessions'
 import { scanWorkspace } from './workspace'
+import { sessionKind } from '../shared/types'
 import type { Session, StartBuildInput } from '../shared/types'
 
 const run = promisify(execFile)
@@ -83,6 +84,7 @@ export async function startBuild(root: string, input: StartBuildInput): Promise<
   const session = await getSession(root, String(sessionId))
   if (!session) throw new Error('Session not found.')
   if (session.archivedAt) throw new Error('This session is archived.')
+  if (sessionKind(session) === 'research') throw new Error("Research sessions don't build.")
   if (session.phase !== 'planning') throw new Error(`This session is already ${session.phase}.`)
   if (!session.planPath) throw new Error('This session has no plan yet.')
   if (!SESSION_BRANCH.test(session.branch)) throw new Error('This session has an invalid branch.')

@@ -89,9 +89,23 @@ export interface WorkspaceDb {
  */
 export type SessionPhase = 'planning' | 'building' | 'moved'
 
+/**
+ * What a session is for. `code` plans a change and builds it; `research` writes Markdown reports
+ * under docs/ and never builds. Missing on older records, which are all `code`.
+ */
+export type SessionKind = 'code' | 'research'
+
+/** A session's kind, treating a missing value as `code`. */
+export function sessionKind(session: Pick<Session, 'kind'>): SessionKind {
+  return session.kind ?? 'code'
+}
+
 export interface Session {
   id: string
   title: string
+  /** Missing means `code`; use `sessionKind()`. */
+  kind?: SessionKind
+  /** Research sessions stay in `planning` for their whole life. */
   phase: SessionPhase
   /** `session/<id8>` on create; renamed after a move to a branch. */
   branch: string
@@ -104,6 +118,13 @@ export interface Session {
   repo?: string | null
   /** The first `docs/plans/*.md` the planner wrote, relative to the work folder. Required to leave `planning`. */
   planPath: string | null
+  /**
+   * Research only: the documents written, relative to the work folder, in the order they were
+   * first written. `docPaths[0]` is the main report and sets the title.
+   */
+  docPaths?: string[]
+  /** Coding sessions started from a research report: the research session's id. */
+  researchId?: string | null
   /**
    * When the planner's Claude Code conversation (id = the session id) was first started, so later
    * turns use `--resume`. Missing on records written before the planner existed.
@@ -133,6 +154,10 @@ export interface Session {
 /** Sessions run on the whole work folder, so creating one only needs an optional title. */
 export interface CreateSessionInput {
   title?: string
+  /** Defaults to `code`. */
+  kind?: SessionKind
+  /** A research session this coding session is based on. Kept only if it exists. */
+  researchId?: string
 }
 
 /** Environment branches a session can be pushed to; a push to one deploys it. */
@@ -211,7 +236,7 @@ export type PlannerEvent =
   | { sessionId: string; kind: 'activity'; text: string }
   /** A shell command the planner ran; kept in the chat for review. */
   | { sessionId: string; kind: 'command'; id: string; text: string }
-  /** The planner wrote or edited a plan in docs/plans; shown as an artifact. */
+  /** The agent wrote or edited a plan or research document; shown as an artifact. */
   | { sessionId: string; kind: 'plan'; id: string; path: string; action: 'wrote' | 'updated' }
   | {
       sessionId: string
@@ -425,9 +450,15 @@ export interface AppApi {
   /** Session ids with a builder terminal running right now. */
   runningBuilders: () => Promise<string[]>
   onBuilderEvent: (listener: (event: BuilderTerminalEvent) => void) => () => void
-  /** Opens a plan in the default Markdown app (the session's own plan when `path` is omitted). */
+  /**
+   * Opens a plan or research document in the default Markdown app (the session's own plan or
+   * main report when `path` is omitted).
+   */
   openPlan: (sessionId: string, path?: string) => Promise<void>
-  /** Reads a plan from docs/plans (the session's own plan when `path` is omitted). */
+  /**
+   * Reads a plan from docs/plans, or for a research session one of its documents under docs/
+   * (the session's own plan or main report when `path` is omitted).
+   */
   readPlan: (sessionId: string, path?: string) => Promise<{ path: string; content: string } | null>
   /** Whether a Linear API key is stored; checks it against Linear when one is. */
   linearStatus: () => Promise<LinearStatus>
