@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { Composer } from '@/components/sessions/composer'
+import { DropOverlay } from '@/components/sessions/drop-overlay'
 import { SessionBuild } from '@/components/sessions/session-build'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
+import { addDraftFiles, clearDraft } from '@/hooks/use-composer-draft'
+import { useFileDrop } from '@/hooks/use-file-drop'
 import { sendToPlanner } from '@/hooks/use-session-chat'
 import { useSessions } from '@/hooks/use-sessions'
 import { ipcErrorMessage } from '@/lib/errors'
@@ -47,10 +50,27 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
 
   const selected = sessions.find((s) => s.id === selectedId) ?? null
 
+  // Background checks for PRs merged on GitHub: every moved session once on open, then the one
+  // being opened. Failures are ignored; the main process throttles repeats.
+  useEffect(() => {
+    window.api
+      .checkMerged()
+      .then((merged) => (merged.length > 0 ? reload() : undefined))
+      .catch(() => {})
+  }, [reload])
+  useEffect(() => {
+    if (!selectedId) return
+    window.api
+      .checkMerged(selectedId)
+      .then((merged) => (merged.length > 0 ? reload() : undefined))
+      .catch(() => {})
+  }, [selectedId, reload])
+
   const setArchived = async (session: Session, archived: boolean): Promise<void> => {
     setActionError(null)
     try {
       await window.api.setSessionArchived(session.id, archived)
+      if (archived) clearDraft(`session:${session.id}`)
       if (archived && session.id === selectedId) setSelectedId(null)
     } catch (err) {
       setActionError(ipcErrorMessage(err))
@@ -76,6 +96,7 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
         <SessionBuild session={selected} onChanged={reload} />
       ) : (
         <NewSession
+          workspacePath={workspacePath}
           onCreated={async (session) => {
             await reload()
             setShowArchived(false)
@@ -88,11 +109,16 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
 }
 
 function NewSession({
+  workspacePath,
   onCreated
 }: {
+  workspacePath: string
   onCreated: (session: Session) => Promise<void>
 }): React.JSX.Element {
+  const draftKey = `new:${workspacePath}`
   const [error, setError] = useState<string | null>(null)
+  // Files dropped anywhere on the page attach to the start box.
+  const { dragging, handlers } = useFileDrop((paths) => addDraftFiles(draftKey, paths))
 
   const start = async (text: string, files: string[]): Promise<void> => {
     setError(null)
@@ -110,13 +136,24 @@ function NewSession({
   }
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-24">
+    <div
+      {...handlers}
+      className="relative flex min-w-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-24"
+    >
+      {dragging && <DropOverlay />}
       <div className="flex w-full max-w-2xl flex-col gap-6">
         <h1 className="flex items-center justify-center gap-3 text-4xl font-medium tracking-tight">
           <Sparkles className="size-8 text-amber-500" />
           What should we plan?
         </h1>
-        <Composer placeholder="Describe a change…" onSend={start} autoFocus className="min-h-36" />
+        <Composer
+          draftKey={draftKey}
+          placeholder="Describe a change…"
+          onSend={start}
+          autoFocus
+          dropZone={false}
+          className="min-h-36"
+        />
         {error && <p className="text-center text-sm text-destructive">{error}</p>}
       </div>
     </div>

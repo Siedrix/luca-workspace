@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { ArrowUp, File, Loader2, Paperclip, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useComposerDraft } from '@/hooks/use-composer-draft'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { fileName } from '@/lib/file-drop'
 import { cn } from '@/lib/utils'
 
 interface ComposerProps {
+  /** Where the draft is kept, so it survives unmounts and restarts. See `useComposerDraft`. */
+  draftKey: string
   placeholder: string
   /** `files` are absolute paths of attached files, copied into the work folder by the sender. */
   onSend: (text: string, files: string[]) => Promise<void> | void
@@ -16,6 +19,8 @@ interface ComposerProps {
   /** Extra controls on the left of the bottom row, e.g. a picker. */
   footer?: React.ReactNode
   autoFocus?: boolean
+  /** False when a parent pane takes the drops (into the same draft), so the box doesn't too. */
+  dropZone?: boolean
   className?: string
 }
 
@@ -24,6 +29,7 @@ interface ComposerProps {
  * picked with the paperclip; they show as chips until sent.
  */
 export function Composer({
+  draftKey,
   placeholder,
   onSend,
   disabled,
@@ -31,17 +37,21 @@ export function Composer({
   onStop,
   footer,
   autoFocus,
+  dropZone = true,
   className
 }: ComposerProps): React.JSX.Element {
-  const [text, setText] = useState('')
-  const [files, setFiles] = useState<string[]>([])
+  const {
+    draft: { text, files },
+    setText,
+    setFiles,
+    addFiles,
+    clear
+  } = useComposerDraft(draftKey)
   const [sending, setSending] = useState(false)
   const canSend = (text.trim().length > 0 || files.length > 0) && !disabled && !busy && !sending
   const canAttach = !disabled && !sending
 
-  const addFiles = (paths: string[]): void =>
-    setFiles((current) => [...new Set([...current, ...paths])])
-  const { dragging, handlers } = useFileDrop(addFiles, canAttach)
+  const { dragging, handlers } = useFileDrop(addFiles, canAttach && dropZone)
 
   const pick = async (): Promise<void> => {
     addFiles(await window.api.pickAttachments())
@@ -52,8 +62,7 @@ export function Composer({
     setSending(true)
     try {
       await onSend(text.trim(), files)
-      setText('')
-      setFiles([])
+      clear()
     } catch {
       // The caller shows the error; the draft and its files are kept to try again.
     } finally {
@@ -67,14 +76,14 @@ export function Composer({
         e.preventDefault()
         void send()
       }}
-      {...handlers}
+      {...(dropZone ? handlers : {})}
       className={cn(
         'relative flex flex-col gap-2 rounded-2xl border bg-card p-3 shadow-sm transition-colors focus-within:border-ring/60',
         dragging && 'border-ring ring-[3px] ring-ring/40',
         className
       )}
     >
-      {dragging && (
+      {dropZone && dragging && (
         <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-card/85 text-sm font-medium text-muted-foreground">
           <Paperclip className="mr-2 size-4" /> Drop files to attach
         </div>
