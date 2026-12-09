@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { FitAddon, init, Terminal } from 'ghostty-web'
-import { FileInput, Loader2, Play, TriangleAlert } from 'lucide-react'
+import { Loader2, Play, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useFileDrop } from '@/hooks/use-file-drop'
 import { ipcErrorMessage } from '@/lib/errors'
 import { shellQuote } from '@/lib/file-drop'
 
@@ -14,10 +13,23 @@ let ready: Promise<void> | null = null
  * process lives in the main process, so switching sessions keeps it running; coming back
  * redraws its recent output.
  *
- * Dropping files types their quoted paths at the prompt, as in any terminal; Claude Code turns
- * image paths into attachments itself.
+ * The parent attaches files through `control`: their quoted paths are typed at the prompt, as when
+ * dropping a file on any terminal. Claude Code turns image paths into attachments itself.
  */
-export function BuilderTerminal({ sessionId }: { sessionId: string }): React.JSX.Element {
+export interface BuilderTerminalControl {
+  insertPaths: (paths: string[]) => void
+}
+
+export function BuilderTerminal({
+  sessionId,
+  control,
+  onRunningChange
+}: {
+  sessionId: string
+  control?: React.Ref<BuilderTerminalControl>
+  /** Whether Claude Code is running, so files can be inserted. */
+  onRunningChange?: (running: boolean) => void
+}): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
   const [status, setStatus] = useState<'starting' | 'running' | 'exited' | 'error'>('starting')
@@ -98,10 +110,22 @@ export function BuilderTerminal({ sessionId }: { sessionId: string }): React.JSX
     }
   }, [sessionId, attempt])
 
-  const { dragging, handlers } = useFileDrop((paths) => {
-    window.api.writeBuilder(sessionId, `${paths.map(shellQuote).join(' ')} `)
-    termRef.current?.focus()
-  }, status === 'running')
+  useImperativeHandle(
+    control,
+    () => ({
+      insertPaths: (paths) => {
+        if (status !== 'running' || paths.length === 0) return
+        window.api.writeBuilder(sessionId, `${paths.map(shellQuote).join(' ')} `)
+        termRef.current?.focus()
+      }
+    }),
+    [sessionId, status]
+  )
+
+  useEffect(() => {
+    onRunningChange?.(status === 'running')
+  }, [status, onRunningChange])
+  useEffect(() => () => onRunningChange?.(false), [onRunningChange])
 
   const restart = (): void => {
     setError(null)
@@ -110,13 +134,8 @@ export function BuilderTerminal({ sessionId }: { sessionId: string }): React.JSX
   }
 
   return (
-    <div {...handlers} className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#0a0a0a]">
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#0a0a0a]">
       <div ref={hostRef} className="min-h-0 flex-1 overflow-hidden p-2" />
-      {dragging && (
-        <div className="pointer-events-none absolute inset-2 flex items-center justify-center gap-2 rounded-lg border-2 border-dashed border-white/30 bg-white/5 text-sm text-neutral-300">
-          <FileInput className="size-4" /> Drop to insert the file paths
-        </div>
-      )}
       {status === 'starting' && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" /> Starting Claude Code…
