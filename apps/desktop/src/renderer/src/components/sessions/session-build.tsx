@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FileText, GitBranch, GitCommit } from 'lucide-react'
+import { ExternalLink, FileText, GitBranch, GitCommit, GitPullRequest } from 'lucide-react'
 import { useBranchStatus } from '@/hooks/use-branch-status'
 import { changesSummary } from '@/lib/changes'
 import { cn } from '@/lib/utils'
@@ -11,6 +11,12 @@ import { PhaseBadge } from './phase'
 import { OpenPr } from './open-pr'
 import { PlanPanel } from './plan-panel'
 import { PushToEnv } from './push-to-env'
+
+/** `PR #123` from a GitHub pull request URL, or just `PR`. */
+function prLabel(url: string): string {
+  const number = url.match(/\/pull\/(\d+)/)?.[1]
+  return number ? `PR #${number}` : 'PR'
+}
 
 /**
  * A session past planning: the builder terminal with the plan beside it. There is no chat here,
@@ -51,6 +57,19 @@ export function SessionBuild({
             <GitBranch className="size-3.5 shrink-0" />
             {session.repo} · {session.branch}
           </span>
+        )}
+        {session.prUrl && (
+          <a
+            href={session.prUrl}
+            target="_blank"
+            rel="noreferrer"
+            title={`Open the pull request on GitHub: ${session.prUrl}`}
+            className="flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <GitPullRequest className="size-3.5" />
+            {prLabel(session.prUrl)}
+            <ExternalLink className="size-3" />
+          </a>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {session.phase === 'building' && active && (
