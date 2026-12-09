@@ -23,6 +23,7 @@ import { moveToBranch } from './move'
 import { openPullRequest, pushToEnv } from './qa'
 import { cloneOrgRepo, missingOrgRepos } from './github'
 import { branchStatus } from './changes'
+import { pickAttachmentFiles, saveAttachments } from './attachments'
 import {
   clearLinearApiKey,
   getLinearInitiative,
@@ -61,6 +62,17 @@ export function registerIpcHandlers(): void {
       ? await dialog.showOpenDialog(win, options)
       : await dialog.showOpenDialog(options)
     return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  ipcMain.handle('attachments:pick', (event) =>
+    pickAttachmentFiles(BrowserWindow.fromWebContents(event.sender))
+  )
+
+  ipcMain.handle('attachments:save', async (_event, sessionId, paths: unknown) => {
+    if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) {
+      throw new Error('Attachments must be a list of file paths.')
+    }
+    return saveAttachments(await requireWorkspace(), String(sessionId), paths)
   })
 
   ipcMain.handle('settings:set-workspace', async (_event, path: unknown) => {

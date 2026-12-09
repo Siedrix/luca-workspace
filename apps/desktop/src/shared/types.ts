@@ -362,6 +362,18 @@ export interface AppApi {
    */
   pushToEnv: (sessionId: string, env: EnvBranch) => Promise<Session>
   /**
+   * The real path of a dropped `File` (Electron removed `File.path`). `''` for drops that aren't
+   * files on disk, e.g. text dragged from a browser.
+   */
+  pathForFile: (file: File) => string
+  /** Native file picker for chat attachments. Absolute paths; empty when cancelled. */
+  pickAttachments: () => Promise<string[]>
+  /**
+   * Copies files into `docs/attachments/<sessionId>/` in the work folder. Returns their paths
+   * relative to the work folder. Rejects folders, more than 20 files, or files over 50 MB.
+   */
+  saveAttachments: (sessionId: string, paths: string[]) => Promise<string[]>
+  /**
    * Sends a message to the session's agent: the planner while `planning`, the builder while
    * `building`. Replies arrive through `onPlannerEvent`.
    */
