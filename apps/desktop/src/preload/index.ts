@@ -50,6 +50,17 @@ const api: AppApi = {
   listLinearInitiatives: (query) => ipcRenderer.invoke('linear:initiatives', query),
   getLinearInitiative: (id) => ipcRenderer.invoke('linear:initiative', id),
   getLinearProject: (id) => ipcRenderer.invoke('linear:project', id),
+  listDocs: () => ipcRenderer.invoke('docs:list'),
+  readDoc: (path) => ipcRenderer.invoke('docs:read', path),
+  watchDocs: () => ipcRenderer.invoke('docs:watch'),
+  unwatchDocs: () => ipcRenderer.invoke('docs:unwatch'),
+  onDocsChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, paths: string[] | null): void =>
+      listener(paths)
+    ipcRenderer.on('docs:changed', handler)
+    return () => ipcRenderer.removeListener('docs:changed', handler)
+  },
+  openDoc: (path) => ipcRenderer.invoke('docs:open', path),
   openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
 }
 

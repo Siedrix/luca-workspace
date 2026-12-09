@@ -18,6 +18,7 @@ import {
   stepSessionPhase
 } from './sessions'
 import { isDirectory, scanWorkspace } from './workspace'
+import { listDocs, openDoc, readDoc, unwatchDocs, watchDocs } from './docs'
 import { startBuild } from './build'
 import { moveToBranch } from './move'
 import { openPullRequest, pushToEnv } from './qa'
@@ -80,6 +81,8 @@ export function registerIpcHandlers(): void {
       }
       throw err
     }
+    // The docs watch belongs to the old folder; the Docs page starts a new one when it mounts.
+    unwatchDocs()
     return saveSettings({ workspacePath: path })
   })
 
@@ -184,6 +187,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('linear:initiative', (_event, id) => getLinearInitiative(id))
   ipcMain.handle('linear:project', (_event, id) => getLinearProject(id))
 
+  ipcMain.handle('docs:list', async () => listDocs(await requireWorkspace()))
+  ipcMain.handle('docs:read', async (_event, path) => readDoc(await requireWorkspace(), path))
+  ipcMain.handle('docs:open', async (_event, path) => openDoc(await requireWorkspace(), path))
+  ipcMain.handle('docs:watch', async () => watchDocs(await requireWorkspace()))
+  ipcMain.handle('docs:unwatch', () => unwatchDocs())
+
   ipcMain.handle('shell:open-external', async (_event, url: unknown) => {
     // Only web links; never let the renderer open files or custom schemes.
     if (typeof url !== 'string' || !/^https:\/\//.test(url)) throw new Error('Not a web link.')
@@ -193,5 +202,6 @@ export function registerIpcHandlers(): void {
   app.on('before-quit', () => {
     stopAllPlanners()
     stopAllBuilders()
+    unwatchDocs()
   })
 }

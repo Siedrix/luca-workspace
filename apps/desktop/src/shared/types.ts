@@ -34,6 +34,37 @@ export interface WorkspaceScan {
   repos: GitRepo[]
 }
 
+/** A file or folder inside the work folder's `docs/`. `path` is relative to `docs/`, `/`-separated. */
+export type DocsNode =
+  | { kind: 'folder'; name: string; path: string; children: DocsNode[] }
+  | { kind: 'file'; name: string; path: string; size: number; modifiedAt: number }
+
+export interface DocsTree {
+  /** Absolute path of the docs folder. */
+  root: string
+  children: DocsNode[]
+}
+
+/** A doc read for preview; the kind picks how the renderer shows it. */
+export type DocContent =
+  | { kind: 'markdown'; path: string; modifiedAt: number; text: string }
+  | { kind: 'text'; path: string; modifiedAt: number; text: string; language: string | null }
+  /** Unsanitized HTML from mammoth; the renderer must sanitize it before inserting. */
+  | { kind: 'docx'; path: string; modifiedAt: number; html: string }
+  | { kind: 'image'; path: string; modifiedAt: number; dataUrl: string }
+  /** Shown from `docUrl(path)` (the `luca-doc:` protocol). */
+  | { kind: 'pdf'; path: string; modifiedAt: number }
+  | { kind: 'unsupported'; path: string; modifiedAt: number; size: number }
+  | { kind: 'too-large'; path: string; modifiedAt: number; size: number }
+
+/** Custom protocol serving files inside `docs/`, e.g. `luca-doc://docs/plans/x.pdf`. */
+export const DOC_PROTOCOL = 'luca-doc'
+
+/** The `luca-doc:` URL for a path relative to `docs/`. */
+export function docUrl(path: string): string {
+  return `${DOC_PROTOCOL}://docs/${path.split('/').map(encodeURIComponent).join('/')}`
+}
+
 /** Name of the database file created in the root of the work folder. */
 export const DB_FILENAME = '.workspace.json'
 /** Bump when the shape of WorkspaceDb changes, and add a migration in main/db.ts. */
@@ -392,6 +423,17 @@ export interface AppApi {
   getLinearInitiative: (id: string) => Promise<LinearInitiativeDetail>
   /** One project with its long description, milestones and latest update. */
   getLinearProject: (id: string) => Promise<LinearProjectDetail>
+  /** The tree of `docs/` in the work folder, or null when it has no docs folder. */
+  listDocs: () => Promise<DocsTree | null>
+  /** Reads a doc (path relative to `docs/`) for preview. Rejects paths outside `docs/`. */
+  readDoc: (path: string) => Promise<DocContent>
+  /** Starts watching `docs/`; changes arrive through `onDocsChanged`. Replaces any earlier watch. */
+  watchDocs: () => Promise<void>
+  unwatchDocs: () => Promise<void>
+  /** Changed paths relative to `docs/`, or null when unknown (refresh everything). */
+  onDocsChanged: (listener: (paths: string[] | null) => void) => () => void
+  /** Opens a doc in its default app. */
+  openDoc: (path: string) => Promise<void>
   /** Opens an https link in the default browser. */
   openExternal: (url: string) => Promise<void>
 }
