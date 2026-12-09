@@ -5,7 +5,7 @@ import { gh } from './github'
 import { readPlan } from './planner'
 import { getSession, patchSession, SESSION_BRANCH } from './sessions'
 import { scanWorkspace } from './workspace'
-import type { EnvBranch, Session } from '../shared/types'
+import { repoHasEnvs, type EnvBranch, type Session } from '../shared/types'
 
 /**
  * Environment branches a push deploys from (each repo's `ci-cd-<env>.yml` runs on a push to it).
@@ -205,6 +205,10 @@ export async function openPullRequest(root: string, sessionId: string): Promise<
 export async function pushToEnv(root: string, sessionId: string, env: EnvBranch): Promise<Session> {
   if (!(env in ENV_LABEL)) throw new Error(`Unknown environment ${String(env)}.`)
   return exclusive(sessionId, async () => {
+    const target = await getSession(root, sessionId)
+    if (target && !repoHasEnvs(target.repo)) {
+      throw new Error(`${target.repo} has no dev or QA environment.`)
+    }
     const { session, repo, branch, commit } = await pushSessionBranch(root, sessionId)
 
     // Merge into env and push it; retry once if env moved on meanwhile.

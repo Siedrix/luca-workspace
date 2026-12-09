@@ -10,6 +10,17 @@ export interface GitRepo {
   branch: string | null
 }
 
+/**
+ * Repos with no dev/QA environments (the `workspace` repo is this app itself), so their sessions
+ * never offer "Push to dev" or "Push to QA". Matched case-insensitively.
+ */
+const NO_ENV_REPOS = ['workspace']
+
+/** True when a repo deploys from `dev`/`qa` branches and can be pushed to them. */
+export function repoHasEnvs(repo: string | null | undefined): boolean {
+  return !!repo && !NO_ENV_REPOS.includes(repo.toLowerCase())
+}
+
 /** A repo in the luca-edu GitHub org. */
 export interface RemoteRepo {
   name: string

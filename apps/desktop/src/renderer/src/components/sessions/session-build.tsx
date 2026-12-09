@@ -3,7 +3,7 @@ import { FileText, GitBranch, GitCommit } from 'lucide-react'
 import { useBranchStatus } from '@/hooks/use-branch-status'
 import { changesSummary } from '@/lib/changes'
 import { cn } from '@/lib/utils'
-import type { Session } from '../../../../shared/types'
+import { repoHasEnvs, type Session } from '../../../../shared/types'
 import { BuilderTerminal } from './builder-terminal'
 import { ChangesPanel } from './changes-panel'
 import { MoveToBranch } from './move-to-branch'
@@ -59,8 +59,22 @@ export function SessionBuild({
           {session.phase === 'moved' && active && (
             <>
               <OpenPr session={session} warnings={warnings} onChanged={afterAction} />
-              <PushToEnv env="dev" session={session} warnings={warnings} onChanged={afterAction} />
-              <PushToEnv env="qa" session={session} warnings={warnings} onChanged={afterAction} />
+              {repoHasEnvs(session.repo) && (
+                <>
+                  <PushToEnv
+                    env="dev"
+                    session={session}
+                    warnings={warnings}
+                    onChanged={afterAction}
+                  />
+                  <PushToEnv
+                    env="qa"
+                    session={session}
+                    warnings={warnings}
+                    onChanged={afterAction}
+                  />
+                </>
+              )}
             </>
           )}
           {/* One switch for the side panel: the plan or the branch's changes. */}
