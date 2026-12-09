@@ -40,7 +40,7 @@ export function Composer({
   const canAttach = !disabled && !sending
 
   const addFiles = (paths: string[]): void =>
-    setFiles((current) => [...current, ...paths.filter((p) => !current.includes(p))])
+    setFiles((current) => [...new Set([...current, ...paths])])
   const { dragging, handlers } = useFileDrop(addFiles, canAttach)
 
   const pick = async (): Promise<void> => {
