@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Sparkles } from 'lucide-react'
 import { Composer } from '@/components/sessions/composer'
 import { DropOverlay } from '@/components/sessions/drop-overlay'
@@ -49,6 +49,22 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
   const [actionError, setActionError] = useState<string | null>(null)
 
   const selected = sessions.find((s) => s.id === selectedId) ?? null
+
+  // Background checks for PRs merged on GitHub: every moved session once on open, then the one
+  // being opened. Failures are ignored; the main process throttles repeats.
+  useEffect(() => {
+    window.api
+      .checkMerged()
+      .then((merged) => (merged.length > 0 ? reload() : undefined))
+      .catch(() => {})
+  }, [reload])
+  useEffect(() => {
+    if (!selectedId) return
+    window.api
+      .checkMerged(selectedId)
+      .then((merged) => (merged.length > 0 ? reload() : undefined))
+      .catch(() => {})
+  }, [selectedId, reload])
 
   const setArchived = async (session: Session, archived: boolean): Promise<void> => {
     setActionError(null)

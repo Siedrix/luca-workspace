@@ -20,7 +20,7 @@ import { repoHasEnvs, type Session } from '../../../../shared/types'
 import { BuilderTerminal, type BuilderTerminalControl } from './builder-terminal'
 import { ChangesPanel } from './changes-panel'
 import { MoveToBranch } from './move-to-branch'
-import { PhaseBadge } from './phase'
+import { MergedBadge, PhaseBadge } from './phase'
 import { OpenPr } from './open-pr'
 import { PlanPanel } from './plan-panel'
 import { PushToEnv } from './push-to-env'
@@ -108,18 +108,25 @@ export function SessionBuild({
             target="_blank"
             rel="noreferrer"
             title={`Open the pull request on GitHub: ${session.prUrl}`}
-            className="flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className={cn(
+              'flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors hover:bg-muted',
+              session.mergedAt
+                ? 'border-violet-500/40 text-violet-500 hover:text-violet-500'
+                : 'text-muted-foreground hover:text-foreground'
+            )}
           >
             <GitPullRequest className="size-3.5" />
             {prLabel(session.prUrl)}
             <ExternalLink className="size-3" />
           </a>
         )}
+        {session.mergedAt && <MergedBadge mergedAt={session.mergedAt} />}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {session.phase === 'building' && active && (
             <MoveToBranch session={session} onMoved={afterAction} />
           )}
-          {session.phase === 'moved' && active && (
+          {/* Once merged there is nothing left to open or push. */}
+          {session.phase === 'moved' && active && !session.mergedAt && (
             <>
               <OpenPr session={session} warnings={warnings} onChanged={afterAction} />
               {repoHasEnvs(session.repo) && (

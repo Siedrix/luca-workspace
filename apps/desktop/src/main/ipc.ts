@@ -1,6 +1,7 @@
 import { join } from 'path'
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { ensureWorkspaceDb, readWorkspaceDb } from './db'
+import { checkMerged } from './merged'
 import { loadSettings, saveSettings } from './settings'
 import {
   planPathIn,
@@ -157,6 +158,10 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('sessions:push-to-env', async (_event, sessionId, env) =>
     pushToEnv(await requireWorkspace(), String(sessionId), env)
+  )
+
+  ipcMain.handle('sessions:check-merged', async (_event, sessionId) =>
+    checkMerged(await requireWorkspace(), sessionId ? String(sessionId) : undefined)
   )
 
   ipcMain.handle('terminal:open', async (_event, sessionId, cols, rows) =>
