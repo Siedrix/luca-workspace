@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { TopBar, type Section } from '@/components/top-bar'
 import { WindowDragStrip } from '@/components/window-drag-strip'
 import { Onboarding } from '@/pages/onboarding'
+import { Docs } from '@/pages/docs'
 import { Linear } from '@/pages/linear'
 import { Repos } from '@/pages/repos'
 import { Sessions } from '@/pages/sessions'
@@ -15,7 +16,7 @@ const SECTION_KEY = 'section'
 function initialSection(): Section {
   try {
     const saved = localStorage.getItem(SECTION_KEY)
-    return saved === 'repos' || saved === 'linear' ? saved : 'sessions'
+    return saved === 'repos' || saved === 'docs' || saved === 'linear' ? saved : 'sessions'
   } catch {
     return 'sessions'
   }
@@ -78,6 +79,8 @@ function App(): React.JSX.Element | null {
         <Sessions key={settings.workspacePath} workspacePath={settings.workspacePath} />
       ) : section === 'linear' ? (
         <Linear />
+      ) : section === 'docs' ? (
+        <Docs key={settings.workspacePath} />
       ) : (
         <Repos key={settings.workspacePath} workspacePath={settings.workspacePath} />
       )}

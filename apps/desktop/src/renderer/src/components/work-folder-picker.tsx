@@ -54,12 +54,7 @@ export function WorkFolderPicker({
             <h3 className="text-sm font-medium">Git repositories</h3>
             {!loading && !error && <Badge variant="secondary">{repos.length}</Badge>}
           </div>
-          <RepoList
-            repos={repos}
-            loading={loading}
-            error={error}
-            className="min-h-0 flex-1"
-          />
+          <RepoList repos={repos} loading={loading} error={error} className="min-h-0 flex-1" />
         </div>
       )}
     </div>

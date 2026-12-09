@@ -59,4 +59,3 @@ export function RepoList({ repos, loading, error, className }: RepoListProps): R
     </div>
   )
 }
-

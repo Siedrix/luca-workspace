@@ -61,12 +61,7 @@ export function Repos({ workspacePath }: ReposProps): React.JSX.Element {
           <p>{dbError}</p>
         </div>
       )}
-      <RepoList
-        repos={repos}
-        loading={loading}
-        error={error}
-        className="min-h-0 flex-1"
-      />
+      <RepoList repos={repos} loading={loading} error={error} className="min-h-0 flex-1" />
     </div>
   )
 }

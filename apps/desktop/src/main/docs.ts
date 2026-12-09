@@ -174,13 +174,18 @@ export async function readDoc(root: string, rel: unknown): Promise<DocContent> {
   if (ext === '.pdf') return { kind: 'pdf', ...base }
   if (info.size > MAX_PREVIEW_BYTES) return { kind: 'too-large', ...base, size: info.size }
 
-  if (MARKDOWN.has(ext)) return { kind: 'markdown', ...base, text: await readFile(absolute, 'utf8') }
+  if (MARKDOWN.has(ext))
+    return { kind: 'markdown', ...base, text: await readFile(absolute, 'utf8') }
   if (ext in TEXT) {
     return { kind: 'text', ...base, text: await readFile(absolute, 'utf8'), language: TEXT[ext] }
   }
   if (ext in IMAGES) {
     const data = await readFile(absolute)
-    return { kind: 'image', ...base, dataUrl: `data:${IMAGES[ext]};base64,${data.toString('base64')}` }
+    return {
+      kind: 'image',
+      ...base,
+      dataUrl: `data:${IMAGES[ext]};base64,${data.toString('base64')}`
+    }
   }
   if (ext === '.docx') {
     // Images come out as data: URLs; files linked from the docx are never read.
