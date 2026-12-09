@@ -5,6 +5,7 @@ import {
   FileText,
   GitBranch,
   GitCommit,
+  GitMerge,
   GitPullRequest,
   Paperclip,
   TriangleAlert,
@@ -107,7 +108,11 @@ export function SessionBuild({
             href={session.prUrl}
             target="_blank"
             rel="noreferrer"
-            title={`Open the pull request on GitHub: ${session.prUrl}`}
+            title={
+              session.mergedAt
+                ? `Merged into main ${new Date(session.mergedAt).toLocaleString()}. Open the pull request on GitHub: ${session.prUrl}`
+                : `Open the pull request on GitHub: ${session.prUrl}`
+            }
             className={cn(
               'flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-colors hover:bg-muted',
               session.mergedAt
@@ -115,12 +120,18 @@ export function SessionBuild({
                 : 'text-muted-foreground hover:text-foreground'
             )}
           >
-            <GitPullRequest className="size-3.5" />
+            {session.mergedAt ? (
+              <GitMerge className="size-3.5" />
+            ) : (
+              <GitPullRequest className="size-3.5" />
+            )}
             {prLabel(session.prUrl)}
+            {session.mergedAt && <span>· Merged</span>}
             <ExternalLink className="size-3" />
           </a>
         )}
-        {session.mergedAt && <MergedBadge mergedAt={session.mergedAt} />}
+        {/* Merged without a known PR link: the badge alone. */}
+        {session.mergedAt && !session.prUrl && <MergedBadge mergedAt={session.mergedAt} />}
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {session.phase === 'building' && active && (
             <MoveToBranch session={session} onMoved={afterAction} />
