@@ -81,9 +81,10 @@ export async function openBuilder(
     throw new Error('This session is still planning.')
   }
 
-  // Dropped files are copied here; Claude Code may read this folder and nothing else outside cwd.
+  // Dropped files are copied into the session's attachments folder inside the work folder (already
+  // trusted, so no trust prompt); Claude Code may read it and nothing else outside cwd.
   // `--add-dir` takes several values, so it goes first and the next option ends its list.
-  const attachments = builderAttachmentDir(sessionId)
+  const attachments = builderAttachmentDir(root, sessionId)
   await mkdir(attachments, { recursive: true })
   const resume = Boolean(session.builderStartedAt)
   const args = [
