@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Download, RefreshCw, TriangleAlert } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { CloneRepos } from '@/components/clone-repos'
 import { RepoList } from '@/components/repo-list'
 import { useWorkspaceScan } from '@/hooks/use-workspace-scan'
 import { useWorkspaceDb } from '@/hooks/use-workspace-db'
+import { CloneRepos } from '@/pages/clone-repos'
 
 interface ReposProps {
   workspacePath: string
@@ -13,10 +13,19 @@ interface ReposProps {
 
 export function Repos({ workspacePath }: ReposProps): React.JSX.Element {
   const [reloadKey, setReloadKey] = useState(0)
-  const [cloneOpen, setCloneOpen] = useState(false)
-  const [cloneBusy, setCloneBusy] = useState(false)
+  const [cloning, setCloning] = useState(false)
   const { docs, repos, loading, error } = useWorkspaceScan(workspacePath, reloadKey)
   const { error: dbError } = useWorkspaceDb(workspacePath, reloadKey)
+
+  if (cloning) {
+    return (
+      <CloneRepos
+        workspacePath={workspacePath}
+        onCloned={() => setReloadKey((k) => k + 1)}
+        onBack={() => setCloning(false)}
+      />
+    )
+  }
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 p-8">
@@ -30,13 +39,7 @@ export function Repos({ workspacePath }: ReposProps): React.JSX.Element {
             {workspacePath}
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setCloneOpen((open) => !open)}
-          disabled={cloneBusy}
-          aria-pressed={cloneOpen}
-        >
+        <Button variant="outline" size="sm" onClick={() => setCloning(true)}>
           <Download /> Clone repos
         </Button>
         <Button
@@ -57,13 +60,6 @@ export function Repos({ workspacePath }: ReposProps): React.JSX.Element {
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-destructive" />
           <p>{dbError}</p>
         </div>
-      )}
-      {cloneOpen && (
-        <CloneRepos
-          onCloned={() => setReloadKey((k) => k + 1)}
-          onClose={() => setCloneOpen(false)}
-          onBusyChange={setCloneBusy}
-        />
       )}
       <RepoList
         docs={docs}
