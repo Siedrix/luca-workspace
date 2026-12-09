@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Sparkles } from 'lucide-react'
+import { Sparkles, Telescope } from 'lucide-react'
 import { Composer } from '@/components/sessions/composer'
 import { DropOverlay } from '@/components/sessions/drop-overlay'
 import { SessionBuild } from '@/components/sessions/session-build'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
 import { useAttention } from '@/hooks/use-attention'
-import { addDraftFiles, clearDraft } from '@/hooks/use-composer-draft'
+import { addDraftFiles, clearDraft, setDraftText } from '@/hooks/use-composer-draft'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { sendToPlanner } from '@/hooks/use-session-chat'
 import { useSessions } from '@/hooks/use-sessions'
 import { ipcErrorMessage } from '@/lib/errors'
 import { fileName } from '@/lib/file-drop'
-import type { Session } from '../../../shared/types'
+import { sessionKind, type Session, type SessionKind } from '../../../shared/types'
 
 /** Turns the first message into a short session title. */
 function titleFrom(text: string): string {
@@ -20,38 +20,86 @@ function titleFrom(text: string): string {
   return line.length > 60 ? `${line.slice(0, 57).trimEnd()}…` : line
 }
 
-/** The last opened session, per work folder, so coming back to the tab reopens it. */
-const selectedKey = (workspacePath: string): string => `sessions.selected:${workspacePath}`
+/** The last opened session, per kind and work folder, so coming back to the tab reopens it. */
+const selectedKey = (kind: SessionKind, workspacePath: string): string =>
+  `sessions.selected:${kind}:${workspacePath}`
 
-function storedSelection(workspacePath: string): string | null {
+/** Before research existed, the coding selection was stored without a kind. */
+const legacySelectedKey = (workspacePath: string): string => `sessions.selected:${workspacePath}`
+
+function storedSelection(kind: SessionKind, workspacePath: string): string | null {
   try {
-    return localStorage.getItem(selectedKey(workspacePath))
+    const saved = localStorage.getItem(selectedKey(kind, workspacePath))
+    if (saved !== null || kind !== 'code') return saved
+    const legacy = localStorage.getItem(legacySelectedKey(workspacePath))
+    if (legacy !== null) {
+      localStorage.setItem(selectedKey(kind, workspacePath), legacy)
+      localStorage.removeItem(legacySelectedKey(workspacePath))
+    }
+    return legacy
   } catch {
     return null
   }
 }
 
+/**
+ * The start box's draft. Coding keeps the key it had before research existed, so saved drafts
+ * survive.
+ */
+const newDraftKey = (kind: SessionKind, workspacePath: string): string =>
+  kind === 'code' ? `new:${workspacePath}` : `new:${kind}:${workspacePath}`
+
+/**
+ * A research report handed to a new coding session. Its text is already in the coding start box's
+ * draft, where the user can edit it before sending.
+ */
+export interface CodingHandoff {
+  researchId: string
+}
+
 interface SessionsProps {
+  kind: SessionKind
   workspacePath: string
   /** Open this session, e.g. from a clicked notification. The nonce makes a repeat open count. */
   focusSessionId?: { id: string; nonce: number } | null
+  /** Research only: hands a report to a new coding session. */
+  onStartCoding?: (handoff: CodingHandoff) => void
+  /** Coding only: a report to start a new session from. */
+  handoff?: CodingHandoff | null
+  onHandoffUsed?: () => void
 }
 
 /** Sessions run on the whole work folder; the main process resolves which one. */
-export function Sessions({ workspacePath, focusSessionId }: SessionsProps): React.JSX.Element {
-  const { sessions, loading, error, reload } = useSessions()
+export function Sessions({
+  kind,
+  workspacePath,
+  focusSessionId,
+  onStartCoding,
+  handoff,
+  onHandoffUsed
+}: SessionsProps): React.JSX.Element {
+  const { sessions: all, loading, error, reload } = useSessions()
+  const sessions = all.filter((s) => sessionKind(s) === kind)
   const attention = useAttention()
-  const [selectedId, setSelectedIdState] = useState<string | null>(() =>
-    storedSelection(workspacePath)
-  )
-  const setSelectedId = (id: string | null): void => {
-    setSelectedIdState(id)
+  const persistSelection = (id: string | null): void => {
     try {
-      if (id === null) localStorage.removeItem(selectedKey(workspacePath))
-      else localStorage.setItem(selectedKey(workspacePath), id)
+      if (id === null) localStorage.removeItem(selectedKey(kind, workspacePath))
+      else localStorage.setItem(selectedKey(kind, workspacePath), id)
     } catch {
       // Remembering the session is a convenience; ignore storage failures.
     }
+  }
+  // A hand-off opens the new-session composer instead of the last session.
+  const [selectedId, setSelectedIdState] = useState<string | null>(() => {
+    if (handoff) {
+      persistSelection(null)
+      return null
+    }
+    return storedSelection(kind, workspacePath)
+  })
+  const setSelectedId = (id: string | null): void => {
+    setSelectedIdState(id)
+    persistSelection(id)
   }
   const [showArchived, setShowArchived] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -69,13 +117,10 @@ export function Sessions({ workspacePath, focusSessionId }: SessionsProps): Reac
   }
   // The page remembers the open session; a notification's pick counts too.
   useEffect(() => {
-    if (!selectedId) return
-    try {
-      localStorage.setItem(selectedKey(workspacePath), selectedId)
-    } catch {
-      // Remembering the session is a convenience; ignore storage failures.
-    }
-  }, [selectedId, workspacePath])
+    if (selectedId) persistSelection(selectedId)
+    // persistSelection only depends on kind and workspacePath.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, kind, workspacePath])
 
   // Tell the main process which session is on screen, so it isn't flagged while the user is
   // looking at it. Leaving the page (another section, Settings) means none is.
@@ -115,6 +160,7 @@ export function Sessions({ workspacePath, focusSessionId }: SessionsProps): Reac
   return (
     <div className="flex min-h-0 flex-1">
       <SessionSidebar
+        kind={kind}
         sessions={sessions}
         loading={loading}
         error={error ?? actionError}
@@ -125,14 +171,28 @@ export function Sessions({ workspacePath, focusSessionId }: SessionsProps): Reac
         onToggleArchived={() => setShowArchived((v) => !v)}
         onArchive={setArchived}
       />
-      {selected?.phase === 'planning' ? (
-        <SessionChat session={selected} onChanged={reload} />
+      {selected && (kind === 'research' || selected.phase === 'planning') ? (
+        <SessionChat
+          session={selected}
+          onChanged={reload}
+          onStartCoding={
+            kind === 'research' && onStartCoding
+              ? (text) => {
+                  setDraftText(newDraftKey('code', workspacePath), text)
+                  onStartCoding({ researchId: selected.id })
+                }
+              : undefined
+          }
+        />
       ) : selected ? (
         <SessionBuild session={selected} onChanged={reload} />
       ) : (
         <NewSession
+          kind={kind}
           workspacePath={workspacePath}
+          researchId={kind === 'code' ? (handoff?.researchId ?? null) : null}
           onCreated={async (session) => {
+            if (handoff) onHandoffUsed?.()
             await reload()
             setShowArchived(false)
             setSelectedId(session.id)
@@ -144,14 +204,20 @@ export function Sessions({ workspacePath, focusSessionId }: SessionsProps): Reac
 }
 
 function NewSession({
+  kind,
   workspacePath,
+  researchId,
   onCreated
 }: {
+  kind: SessionKind
   workspacePath: string
+  /** The research session a hand-off came from, passed on to `createSession`. */
+  researchId: string | null
   onCreated: (session: Session) => Promise<void>
 }): React.JSX.Element {
-  const draftKey = `new:${workspacePath}`
+  const draftKey = newDraftKey(kind, workspacePath)
   const [error, setError] = useState<string | null>(null)
+  const research = kind === 'research'
   // Files dropped anywhere on the page attach to the start box.
   const { dragging, handlers } = useFileDrop((paths) => addDraftFiles(draftKey, paths))
 
@@ -159,7 +225,9 @@ function NewSession({
     setError(null)
     try {
       const session = await window.api.createSession({
-        title: titleFrom(text || fileName(files[0] ?? ''))
+        title: titleFrom(text || fileName(files[0] ?? '')),
+        kind,
+        ...(researchId ? { researchId } : {})
       })
       // A failure to copy the files shows in the new session's chat.
       sendToPlanner(session.id, text, files).catch(() => {})
@@ -178,12 +246,16 @@ function NewSession({
       {dragging && <DropOverlay />}
       <div className="flex w-full max-w-2xl flex-col gap-6">
         <h1 className="flex items-center justify-center gap-3 text-4xl font-medium tracking-tight">
-          <Sparkles className="size-8 text-amber-500" />
-          What should we plan?
+          {research ? (
+            <Telescope className="size-8 text-sky-500" />
+          ) : (
+            <Sparkles className="size-8 text-amber-500" />
+          )}
+          {research ? 'What should we research?' : 'What should we plan?'}
         </h1>
         <Composer
           draftKey={draftKey}
-          placeholder="Describe a change…"
+          placeholder={research ? 'Ask a question to investigate…' : 'Describe a change…'}
           onSend={start}
           autoFocus
           dropZone={false}

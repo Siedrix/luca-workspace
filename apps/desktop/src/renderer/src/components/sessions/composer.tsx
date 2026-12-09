@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, File, Loader2, Paperclip, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useComposerDraft } from '@/hooks/use-composer-draft'
@@ -48,6 +48,15 @@ export function Composer({
     clear
   } = useComposerDraft(draftKey)
   const [sending, setSending] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Start typing after a restored or prefilled draft (e.g. a hand-off from research), not before it.
+  useEffect(() => {
+    const box = textareaRef.current
+    if (!box || !box.value) return
+    box.setSelectionRange(box.value.length, box.value.length)
+    // Only on mount: later edits are the user's.
+  }, [])
   const canSend = (text.trim().length > 0 || files.length > 0) && !disabled && !busy && !sending
   const canAttach = !disabled && !sending
 
@@ -112,6 +121,7 @@ export function Composer({
         </ul>
       )}
       <textarea
+        ref={textareaRef}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

@@ -6,7 +6,7 @@ import { ensureWorkspaceDb, readWorkspaceDb } from './db'
 import { checkMerged } from './merged'
 import { loadSettings, saveSettings } from './settings'
 import {
-  planPathIn,
+  docPathChecker,
   readPlan,
   runningPlanners,
   sendPlannerMessage,
@@ -21,6 +21,7 @@ import {
   stepSessionPhase
 } from './sessions'
 import { isDirectory, scanWorkspace } from './workspace'
+import { sessionKind } from '../shared/types'
 import { listDocs, openDoc, readDoc, unwatchDocs, watchDocs } from './docs'
 import { startBuild } from './build'
 import { moveToBranch } from './move'
@@ -190,25 +191,41 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('planner:running', () => runningPlanners())
 
-  /** The session's own plan, or another file in docs/plans when `path` is given. */
-  const planFor = async (sessionId: unknown, path: unknown): Promise<[string, string | null]> => {
+  /**
+   * The session's own plan (or main report for research), or another file when `path` is given.
+   * Coding sessions may only reach docs/plans; research sessions anything under docs/ except
+   * docs/plans and docs/attachments.
+   */
+  const planFor = async (
+    sessionId: unknown,
+    path: unknown
+  ): Promise<{
+    root: string
+    plan: string | null
+    research: boolean
+    check: ReturnType<typeof docPathChecker>
+  }> => {
     const root = await requireWorkspace()
     const session = await getSession(root, String(sessionId))
-    const wanted = typeof path === 'string' ? path : session?.planPath
-    // Only ever touch a file inside docs/plans, whatever the record or caller says.
-    return [root, wanted ? planPathIn(root, wanted) : null]
+    if (!session) return { root, plan: null, research: false, check: () => null }
+    const research = sessionKind(session) === 'research'
+    const check = docPathChecker(session)
+    const own = research ? session.docPaths?.[0] : session.planPath
+    const wanted = typeof path === 'string' ? path : own
+    // Only ever touch a file the checker accepts, whatever the record or caller says.
+    return { root, plan: wanted ? check(root, wanted) : null, research, check }
   }
 
   ipcMain.handle('sessions:open-plan', async (_event, sessionId, path) => {
-    const [root, plan] = await planFor(sessionId, path)
-    if (!plan) throw new Error('This session has no plan yet.')
+    const { root, plan, research } = await planFor(sessionId, path)
+    if (!plan) throw new Error(`This session has no ${research ? 'document' : 'plan'} yet.`)
     const error = await shell.openPath(join(root, plan))
     if (error) throw new Error(error)
   })
 
   ipcMain.handle('sessions:read-plan', async (_event, sessionId, path) => {
-    const [root, plan] = await planFor(sessionId, path)
-    return plan ? readPlan(root, plan) : null
+    const { root, plan, check } = await planFor(sessionId, path)
+    return plan ? readPlan(root, plan, check) : null
   })
 
   ipcMain.handle('attention:list', () => listAttention())

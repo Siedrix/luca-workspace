@@ -6,17 +6,19 @@ import { Onboarding } from '@/pages/onboarding'
 import { Docs } from '@/pages/docs'
 import { Linear } from '@/pages/linear'
 import { Repos } from '@/pages/repos'
-import { Sessions } from '@/pages/sessions'
+import { Sessions, type CodingHandoff } from '@/pages/sessions'
 import { Settings } from '@/pages/settings'
-import type { AppSettings, SessionKind } from '../../shared/types'
+import type { AgentKind, AppSettings } from '../../shared/types'
 
 type View = Section | 'settings'
 
 const SECTION_KEY = 'section'
 
 /** The section that shows a session of this kind. Planning and building both live in Sessions. */
-function sectionFor(kind: SessionKind): Section {
+function sectionFor(kind: AgentKind): Section {
   switch (kind) {
+    case 'research':
+      return 'research'
     case 'planning':
     case 'building':
       return 'sessions'
@@ -34,7 +36,9 @@ function rememberSection(section: Section): void {
 function initialSection(): Section {
   try {
     const saved = localStorage.getItem(SECTION_KEY)
-    return saved === 'repos' || saved === 'docs' || saved === 'linear' ? saved : 'sessions'
+    return saved === 'research' || saved === 'repos' || saved === 'docs' || saved === 'linear'
+      ? saved
+      : 'sessions'
   } catch {
     return 'sessions'
   }
@@ -44,6 +48,8 @@ function App(): React.JSX.Element | null {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [section, setSection] = useState<Section>(initialSection)
   const [view, setView] = useState<View>(section)
+  // A research report handed to a new coding session, until the coding page uses it.
+  const [handoff, setHandoff] = useState<CodingHandoff | null>(null)
 
   // A session to open, e.g. from a clicked notification. A fresh nonce each time, so opening the
   // same session again still counts.
@@ -123,11 +129,25 @@ function App(): React.JSX.Element | null {
         counts={counts}
       />
       {/* Keyed on the folder so switching work folders starts each section fresh. */}
-      {section === 'sessions' ? (
+      {section === 'research' ? (
         <Sessions
-          key={settings.workspacePath}
+          key={`${settings.workspacePath}:research`}
+          kind="research"
           workspacePath={settings.workspacePath}
           focusSessionId={focusSession}
+          onStartCoding={(next) => {
+            setHandoff(next)
+            changeSection('sessions')
+          }}
+        />
+      ) : section === 'sessions' ? (
+        <Sessions
+          key={`${settings.workspacePath}:code`}
+          kind="code"
+          workspacePath={settings.workspacePath}
+          focusSessionId={focusSession}
+          handoff={handoff}
+          onHandoffUsed={() => setHandoff(null)}
         />
       ) : section === 'linear' ? (
         <Linear />

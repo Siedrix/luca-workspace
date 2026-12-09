@@ -1,13 +1,8 @@
 import { app, BrowserWindow, Notification } from 'electron'
 import { getSession } from './sessions'
 import { createWindow } from './window'
-import type {
-  Attention,
-  AttentionOpen,
-  AttentionReason,
-  Session,
-  SessionKind
-} from '../shared/types'
+import { sessionKind } from '../shared/types'
+import type { AgentKind, Attention, AttentionOpen, AttentionReason, Session } from '../shared/types'
 
 /**
  * Sessions that need a look. Kept in memory only: every source of attention is a running process
@@ -24,7 +19,8 @@ let viewing: string | null = null
  */
 const notifications = new Map<string, Notification>()
 
-export function sessionKind(session: Pick<Session, 'phase'>): SessionKind {
+export function agentKind(session: Pick<Session, 'phase' | 'kind'>): AgentKind {
+  if (sessionKind(session) === 'research') return 'research'
   return session.phase === 'planning' ? 'planning' : 'building'
 }
 
@@ -54,9 +50,10 @@ export function setViewing(sessionId: string | null): void {
   if (sessionId) clearFlag(sessionId)
 }
 
-const DONE_TEXT: Record<SessionKind, string> = {
+const DONE_TEXT: Record<AgentKind, string> = {
   planning: 'Planner finished',
-  building: 'Builder finished'
+  building: 'Builder finished',
+  research: 'Research finished'
 }
 
 function firstLine(text: string | undefined): string {
@@ -64,7 +61,7 @@ function firstLine(text: string | undefined): string {
 }
 
 export function notificationBody(
-  kind: SessionKind,
+  kind: AgentKind,
   reason: AttentionReason,
   detail?: string
 ): string {
@@ -133,7 +130,7 @@ export async function flagSession(
 
   const attention: Attention = {
     sessionId,
-    kind: sessionKind(session),
+    kind: agentKind(session),
     reason,
     ...(detail ? { detail } : {}),
     at: new Date().toISOString()

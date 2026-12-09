@@ -1,6 +1,13 @@
 import { randomUUID } from 'crypto'
 import { readWorkspaceDb, updateWorkspaceDb } from './db'
-import type { CreateSessionInput, Session, SessionPhase, SessionPhaseStep } from '../shared/types'
+import { sessionKind } from '../shared/types'
+import type {
+  CreateSessionInput,
+  Session,
+  SessionKind,
+  SessionPhase,
+  SessionPhaseStep
+} from '../shared/types'
 
 /** Prefix on the error thrown when a phase step loses a race. The renderer re-reads on it. */
 export const STALE_PREFIX = 'STALE:'
@@ -44,9 +51,11 @@ export async function createSession(root: string, input: CreateSessionInput): Pr
   const id = randomUUID()
   const now = new Date().toISOString()
   const title = typeof input?.title === 'string' ? input.title.trim() : ''
+  const kind: SessionKind = input?.kind === 'research' ? 'research' : 'code'
   const session: Session = {
     id,
     title: title || 'Untitled session',
+    kind,
     phase: 'planning',
     branch: `session/${id.slice(0, 8)}`,
     worktree: null,
@@ -59,10 +68,16 @@ export async function createSession(root: string, input: CreateSessionInput): Pr
     createdAt: now,
     updatedAt: now
   }
-  await updateWorkspaceDb(root, (db) => ({
-    ...db,
-    sessions: { ...db.sessions, [id]: session }
-  }))
+  if (kind === 'research') session.docPaths = []
+  await updateWorkspaceDb(root, (db) => {
+    // Only keep a link to a research session that really exists.
+    const research =
+      kind === 'code' && typeof input?.researchId === 'string'
+        ? db.sessions?.[input.researchId]
+        : undefined
+    if (research && sessionKind(research) === 'research') session.researchId = research.id
+    return { ...db, sessions: { ...db.sessions, [id]: session } }
+  })
   return session
 }
 
@@ -89,6 +104,7 @@ export async function stepSessionPhase(
     if (!current) throw new Error('Session not found.')
     // Archived and phase are checked in the same step as the write (review finding 2).
     if (current.archivedAt) throw new Error('This session is archived.')
+    if (sessionKind(current) === 'research') throw new Error("Research sessions don't build.")
     if (current.phase !== from) {
       throw new Error(`${STALE_PREFIX} This session is already ${current.phase}.`)
     }
@@ -152,6 +168,7 @@ export async function patchSession(
       Session,
       | 'title'
       | 'planPath'
+      | 'docPaths'
       | 'plannerStartedAt'
       | 'builderStartedAt'
       | 'prUrl'

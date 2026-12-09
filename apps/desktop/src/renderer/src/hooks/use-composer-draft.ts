@@ -88,6 +88,11 @@ export function addDraftFiles(key: string, paths: string[]): void {
   write(key, { ...current, files })
 }
 
+/** Replaces a draft's text, keeping its files, e.g. to prefill a hand-off from research. */
+export function setDraftText(key: string, text: string): void {
+  write(key, { ...read(key), text })
+}
+
 /** Removes a draft, e.g. once its message is sent or its session archived. */
 export function clearDraft(key: string): void {
   const current = drafts.get(key)

@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, File, FileText, Loader2, TerminalSquare, TriangleAlert } from 'lucide-react'
+import {
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  File,
+  FileText,
+  Loader2,
+  TerminalSquare,
+  TriangleAlert
+} from 'lucide-react'
+import { DropdownMenu } from 'radix-ui'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/markdown'
 import { addDraftFiles } from '@/hooks/use-composer-draft'
@@ -13,29 +23,45 @@ import {
 import { fileName } from '@/lib/file-drop'
 import { parseQuestionsReply } from '@/lib/questions'
 import { cn } from '@/lib/utils'
-import type { Session } from '../../../../shared/types'
+import { sessionKind, type Session } from '../../../../shared/types'
 import { BuildBar } from './build-bar'
 import { Composer } from './composer'
 import { DropOverlay } from './drop-overlay'
-import { PhaseBadge } from './phase'
+import { PhaseBadge, ResearchBadge } from './phase'
 import { PlanPanel } from './plan-panel'
 import { QuestionCard } from './question-card'
 
+/** The coding composer's starting text for a session based on research documents. */
+function codingHandoffText(docPaths: string[]): string {
+  const [main, ...rest] = docPaths.map((p) => `\`${p}\``)
+  const others = rest.length ? ` (and ${rest.join(', ')})` : ''
+  return `Plan a change based on the research in ${main}${others}.`
+}
+
 /**
- * One session's planning chat, with the plan as an artifact panel on the right (like Claude):
- * it opens by itself when the planner writes a plan, and from the plan cards in the chat.
+ * One session's chat, with its document as an artifact panel on the right (like Claude): it opens
+ * by itself when the agent writes a plan or report, and from the cards in the chat. Coding
+ * sessions get the build card; research sessions can hand their report to a coding session.
  */
 export function SessionChat({
   session,
-  onChanged
+  onChanged,
+  onStartCoding
 }: {
   session: Session
   /** Re-reads sessions, e.g. after building started. */
   onChanged: () => Promise<void>
+  /** Research only: opens Coding with a new-session draft based on the report. */
+  onStartCoding?: (text: string) => void
 }): React.JSX.Element {
   const { messages, running, activity, error, send, stop } = useSessionChat(session.id)
   const endRef = useRef<HTMLDivElement>(null)
-  const readOnly = session.phase !== 'planning' || Boolean(session.archivedAt)
+  const isResearch = sessionKind(session) === 'research'
+  const docPaths = session.docPaths ?? []
+  // Research sessions stay in `planning`; only archiving ends them.
+  const readOnly = isResearch
+    ? Boolean(session.archivedAt)
+    : session.phase !== 'planning' || Boolean(session.archivedAt)
   const [panel, setPanel] = useState<{ sessionId: string; path: string } | null>(null)
   const panelPath = panel?.sessionId === session.id ? panel.path : null
   // Files dropped anywhere under the header (messages, composer, plan) attach to this session's draft.
@@ -59,7 +85,7 @@ export function SessionChat({
   const lastUserIndex = messages.findLastIndex((m) => m.role === 'user')
 
   const buildBar =
-    session.planPath && !readOnly ? (
+    !isResearch && session.planPath && !readOnly ? (
       <BuildBar session={session} plannerRunning={running} onStarted={onChanged} />
     ) : null
 
@@ -72,7 +98,25 @@ export function SessionChat({
       <header className="flex h-12 shrink-0 items-center gap-3 border-b px-6">
         <h1 className="min-w-0 truncate text-sm font-medium">{session.title}</h1>
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {session.planPath && (
+          {isResearch && (
+            <DocButtons paths={docPaths} activePath={panelPath} onToggle={togglePanel} />
+          )}
+          {isResearch && onStartCoding && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={docPaths.length === 0 || running || Boolean(session.archivedAt)}
+              title={
+                docPaths.length === 0
+                  ? 'Available once a report is written'
+                  : 'Plan a change based on this research'
+              }
+              onClick={() => onStartCoding(codingHandoffText(docPaths))}
+            >
+              <Code2 /> Start coding session
+            </Button>
+          )}
+          {!isResearch && session.planPath && (
             <Button
               variant={panelPath === session.planPath ? 'secondary' : 'outline'}
               size="sm"
@@ -82,7 +126,11 @@ export function SessionChat({
               <FileText /> Plan
             </Button>
           )}
-          <PhaseBadge phase={session.phase} />
+          {isResearch ? (
+            <ResearchBadge hasDocs={docPaths.length > 0} />
+          ) : (
+            <PhaseBadge phase={session.phase} />
+          )}
         </div>
       </header>
 
@@ -93,7 +141,9 @@ export function SessionChat({
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
               {messages.length === 0 && !running && (
                 <p className="text-center text-sm text-muted-foreground">
-                  Describe what you want to plan. The plan is written to docs/plans.
+                  {isResearch
+                    ? 'Ask a question. The report is written to docs/research.'
+                    : 'Describe what you want to plan. The plan is written to docs/plans.'}
                 </p>
               )}
               {messages.map((m, i) => (
@@ -102,6 +152,7 @@ export function SessionChat({
                   message={m}
                   activePath={panelPath}
                   onOpenArtifact={togglePanel}
+                  artifactNoun={isResearch ? 'Report' : 'Plan'}
                   canAnswer={i > lastUserIndex && !readOnly && !running}
                   onAnswer={send}
                 />
@@ -129,7 +180,13 @@ export function SessionChat({
             <Composer
               key={session.id}
               draftKey={draftKey}
-              placeholder={readOnly ? 'This session is no longer planning.' : 'Reply…'}
+              placeholder={
+                !readOnly
+                  ? 'Reply…'
+                  : session.archivedAt
+                    ? 'This session is archived.'
+                    : 'This session is no longer planning.'
+              }
               onSend={send}
               disabled={readOnly}
               busy={running}
@@ -158,16 +215,83 @@ export function SessionChat({
   )
 }
 
+/** One button per research document: "Report" for one, file names for a few, a menu for more. */
+function DocButtons({
+  paths,
+  activePath,
+  onToggle
+}: {
+  paths: string[]
+  activePath: string | null
+  onToggle: (path: string) => void
+}): React.JSX.Element | null {
+  if (paths.length === 0) return null
+  if (paths.length > 3) {
+    const active = activePath !== null && paths.includes(activePath)
+    return (
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button variant={active ? 'secondary' : 'outline'} size="sm">
+            <FileText /> Documents ({paths.length}) <ChevronDown />
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={4}
+            className="z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
+          >
+            {paths.map((path) => (
+              <DropdownMenu.Item
+                key={path}
+                title={path}
+                onSelect={() => onToggle(path)}
+                className={cn(
+                  'flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none data-[highlighted]:bg-muted',
+                  activePath === path && 'font-medium'
+                )}
+              >
+                <FileText className="size-4 shrink-0 text-muted-foreground" />
+                <span className="truncate">{fileName(path)}</span>
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+    )
+  }
+  return (
+    <>
+      {paths.map((path) => (
+        <Button
+          key={path}
+          variant={activePath === path ? 'secondary' : 'outline'}
+          size="sm"
+          title={path}
+          onClick={() => onToggle(path)}
+          className="max-w-48"
+        >
+          <FileText />
+          <span className="truncate">{paths.length === 1 ? 'Report' : fileName(path)}</span>
+        </Button>
+      ))}
+    </>
+  )
+}
+
 function Message({
   message: m,
   activePath,
   onOpenArtifact,
+  artifactNoun,
   canAnswer,
   onAnswer
 }: {
   message: ChatMessage
   activePath: string | null
   onOpenArtifact: (path: string) => void
+  /** "Plan" or "Report", for the artifact cards. */
+  artifactNoun: string
   /** This reply's questions can still be answered. */
   canAnswer: boolean
   onAnswer: (text: string) => Promise<void>
@@ -226,7 +350,7 @@ function Message({
               {m.text.split(/[\\/]/).pop()}
             </span>
             <span className="block text-xs text-muted-foreground">
-              {m.label === 'updated' ? 'Plan updated' : 'Plan written'} · Click to open
+              {artifactNoun} {m.label === 'updated' ? 'updated' : 'written'} · Click to open
             </span>
           </span>
           <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
