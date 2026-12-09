@@ -63,6 +63,11 @@ function saveLater(key: string): void {
   )
 }
 
+// Don't lose the last keystrokes when the window closes inside the debounce.
+window.addEventListener('beforeunload', () => {
+  for (const key of [...pendingSaves.keys()]) save(key)
+})
+
 function write(key: string, next: Draft, debounce = false): void {
   drafts.set(key, next)
   if (debounce) saveLater(key)

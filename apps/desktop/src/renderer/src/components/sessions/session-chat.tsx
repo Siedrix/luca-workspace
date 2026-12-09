@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, File, FileText, Loader2, TerminalSquare, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/markdown'
+import { addDraftFiles } from '@/hooks/use-composer-draft'
+import { useFileDrop } from '@/hooks/use-file-drop'
 import {
   onPlanChanged,
   splitAttachments,
@@ -14,6 +16,7 @@ import { cn } from '@/lib/utils'
 import type { Session } from '../../../../shared/types'
 import { BuildBar } from './build-bar'
 import { Composer } from './composer'
+import { DropOverlay } from './drop-overlay'
 import { PhaseBadge } from './phase'
 import { PlanPanel } from './plan-panel'
 import { QuestionCard } from './question-card'
@@ -35,6 +38,9 @@ export function SessionChat({
   const readOnly = session.phase !== 'planning' || Boolean(session.archivedAt)
   const [panel, setPanel] = useState<{ sessionId: string; path: string } | null>(null)
   const panelPath = panel?.sessionId === session.id ? panel.path : null
+  // Files dropped anywhere under the header (messages, composer, plan) attach to this session's draft.
+  const draftKey = `session:${session.id}`
+  const { dragging, handlers } = useFileDrop((paths) => addDraftFiles(draftKey, paths), !readOnly)
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -80,7 +86,8 @@ export function SessionChat({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div {...handlers} className="relative flex min-h-0 flex-1">
+        {dragging && <DropOverlay />}
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 py-8">
@@ -121,13 +128,14 @@ export function SessionChat({
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pb-6">
             <Composer
               key={session.id}
-              draftKey={`session:${session.id}`}
+              draftKey={draftKey}
               placeholder={readOnly ? 'This session is no longer planning.' : 'Reply…'}
               onSend={send}
               disabled={readOnly}
               busy={running}
               onStop={stop}
               autoFocus
+              dropZone={false}
             />
           </div>
         </div>
