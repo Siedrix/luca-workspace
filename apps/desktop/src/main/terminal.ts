@@ -3,7 +3,9 @@ import { delimiter, dirname, isAbsolute, join } from 'path'
 import { BrowserWindow } from 'electron'
 import { spawn, type IPty } from 'node-pty'
 import { builderAttachmentDir } from './attachments'
+import { flagSession } from './attention'
 import { builderKickoff, isSessionFolder, type SetupResult } from './build'
+import { BUILDER_HOOK_SETTINGS, hookFile, resetHookFile } from './builder-hooks'
 import { findClaude, pathEnv } from './planner'
 import { getSession, patchSession } from './sessions'
 import { setupCommand, type SetupCommand } from './prepare'
@@ -89,13 +91,25 @@ interface PtySize {
   rows: number
 }
 
-function spawnPty(file: string, args: string[], cwd: string, size: PtySize): IPty {
+function spawnPty(
+  file: string,
+  args: string[],
+  cwd: string,
+  size: PtySize,
+  extraEnv: Record<string, string> = {}
+): IPty {
   return spawn(file, args, {
     name: 'xterm-256color',
     cols: Math.max(20, size.cols | 0),
     rows: Math.max(5, size.rows | 0),
     cwd,
-    env: { ...process.env, PATH: pathEnv(), TERM: 'xterm-256color', COLORTERM: 'truecolor' }
+    env: {
+      ...process.env,
+      PATH: pathEnv(),
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      ...extraEnv
+    }
   })
 }
 
@@ -170,11 +184,16 @@ async function startClaude(
   const sessionId = builder.sessionId
   const builderSessionId = session.builderSessionId as string
   // Dropped files are copied here; Claude Code may read this folder and nothing else outside cwd.
-  // `--add-dir` takes several values, so it goes first and the next option ends its list.
+  // `--add-dir` takes several values, so the next option ends its list.
   const attachments = builderAttachmentDir(sessionId)
   await mkdir(attachments, { recursive: true })
+  // Hooks report finished turns and prompts waiting on the user (see builder-hooks.ts). Old lines
+  // are dropped first so they aren't replayed.
+  await resetHookFile(sessionId)
   const resume = Boolean(session.builderStartedAt)
   const args = [
+    '--settings',
+    BUILDER_HOOK_SETTINGS,
     '--add-dir',
     attachments,
     ...(resume
@@ -184,13 +203,19 @@ async function startClaude(
   const file = await findClaude()
   if (builder.stopped) return builder.finish(0)
 
-  const pty = spawnPty(file, args, cwd, size)
+  const pty = spawnPty(file, args, cwd, size, { LUCA_HOOK_FILE: hookFile(sessionId) })
   builder.pty = pty
   if (!resume) {
     await patchSession(root, sessionId, () => ({ builderStartedAt: new Date().toISOString() }))
   }
   pty.onData((data) => write(builder, data))
-  pty.onExit(({ exitCode }) => builder.finish(exitCode))
+  pty.onExit(({ exitCode }) => {
+    builder.finish(exitCode)
+    // An exit the user didn't ask for (Stop sets `stopped`) means it died on its own.
+    if (!builder.stopped && exitCode !== 0) {
+      void flagSession(root, sessionId, 'error', `Builder exited with code ${exitCode}`)
+    }
+  })
 }
 
 /**
@@ -257,6 +282,14 @@ export async function openBuilder(
   })().catch((err: unknown) => {
     note(builder, `\u2717 Couldn't start Claude Code: ${(err as Error).message}`)
     builder.finish(1)
+    if (!builder.stopped) {
+      void flagSession(
+        root,
+        sessionId,
+        'error',
+        `Couldn't start Claude Code: ${(err as Error).message}`
+      )
+    }
   })
   return { output: builder.output, running: true }
 }

@@ -5,6 +5,7 @@ import { DropOverlay } from '@/components/sessions/drop-overlay'
 import { SessionBuild } from '@/components/sessions/session-build'
 import { SessionChat } from '@/components/sessions/session-chat'
 import { SessionSidebar } from '@/components/sessions/session-sidebar'
+import { useAttention } from '@/hooks/use-attention'
 import { addDraftFiles, clearDraft } from '@/hooks/use-composer-draft'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { sendToPlanner } from '@/hooks/use-session-chat'
@@ -30,9 +31,16 @@ function storedSelection(workspacePath: string): string | null {
   }
 }
 
+interface SessionsProps {
+  workspacePath: string
+  /** Open this session, e.g. from a clicked notification. The nonce makes a repeat open count. */
+  focusSessionId?: { id: string; nonce: number } | null
+}
+
 /** Sessions run on the whole work folder; the main process resolves which one. */
-export function Sessions({ workspacePath }: { workspacePath: string }): React.JSX.Element {
+export function Sessions({ workspacePath, focusSessionId }: SessionsProps): React.JSX.Element {
   const { sessions, loading, error, reload } = useSessions()
+  const attention = useAttention()
   const [selectedId, setSelectedIdState] = useState<string | null>(() =>
     storedSelection(workspacePath)
   )
@@ -49,6 +57,32 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
   const [actionError, setActionError] = useState<string | null>(null)
 
   const selected = sessions.find((s) => s.id === selectedId) ?? null
+
+  // Open the session a notification pointed at. Archived sessions are never flagged, so the
+  // recents list is the one to show. Done while rendering, as React suggests for state that
+  // follows a prop.
+  const [focusedNonce, setFocusedNonce] = useState<number | null>(null)
+  if (focusSessionId && focusSessionId.nonce !== focusedNonce) {
+    setFocusedNonce(focusSessionId.nonce)
+    setSelectedIdState(focusSessionId.id)
+    setShowArchived(false)
+  }
+  // The page remembers the open session; a notification's pick counts too.
+  useEffect(() => {
+    if (!selectedId) return
+    try {
+      localStorage.setItem(selectedKey(workspacePath), selectedId)
+    } catch {
+      // Remembering the session is a convenience; ignore storage failures.
+    }
+  }, [selectedId, workspacePath])
+
+  // Tell the main process which session is on screen, so it isn't flagged while the user is
+  // looking at it. Leaving the page (another section, Settings) means none is.
+  useEffect(() => {
+    window.api.setViewing(selectedId)
+  }, [selectedId])
+  useEffect(() => () => window.api.setViewing(null), [])
 
   // Background checks for PRs merged on GitHub: every moved session once on open, then the one
   // being opened. Failures are ignored; the main process throttles repeats.
@@ -85,6 +119,7 @@ export function Sessions({ workspacePath }: { workspacePath: string }): React.JS
         loading={loading}
         error={error ?? actionError}
         selectedId={selected?.id ?? null}
+        attention={attention}
         onSelect={setSelectedId}
         showArchived={showArchived}
         onToggleArchived={() => setShowArchived((v) => !v)}
