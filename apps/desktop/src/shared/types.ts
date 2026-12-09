@@ -123,6 +123,8 @@ export interface Session {
   devPushedAt?: string | null
   /** The branch commit that push carried to `dev`. */
   devCommit?: string | null
+  /** When the session's PR into main was merged on GitHub; set once, never cleared. */
+  mergedAt?: string | null
   /** Soft delete. Archived sessions can't change phase. */
   archivedAt: string | null
   phaseChangedAt: string
@@ -199,6 +201,32 @@ export interface SessionPhaseStep {
   from: SessionPhase
   to: SessionPhase
   builderSessionId?: string
+}
+
+/** Which agent a session is running: the planning chat or the builder terminal. */
+export type SessionKind = 'planning' | 'building'
+
+/**
+ * Why a session wants the user: `question` and `permission` mean it is waiting on them, `done`
+ * that a turn finished normally, `error` that it stopped on its own with an error.
+ */
+export type AttentionReason = 'question' | 'permission' | 'done' | 'error'
+
+/** A session that needs a look. A newer event for the same session replaces the older one. */
+export interface Attention {
+  sessionId: string
+  kind: SessionKind
+  reason: AttentionReason
+  /** Short text for the notification body, e.g. the error or the permission message. */
+  detail?: string
+  /** ISO time of the event. */
+  at: string
+}
+
+/** Sent when a notification is clicked, to open its session. */
+export interface AttentionOpen {
+  sessionId: string
+  kind: SessionKind
 }
 
 /**
@@ -386,6 +414,11 @@ export interface AppApi {
    */
   pushToEnv: (sessionId: string, env: EnvBranch) => Promise<Session>
   /**
+   * Fetches the branch and asks GitHub whether the PR is merged, for one session or every unmerged
+   * moved session. Returns the sessions that just became merged.
+   */
+  checkMerged: (sessionId?: string) => Promise<Session[]>
+  /**
    * The real path of a dropped `File` (Electron removed `File.path`). `''` for drops that aren't
    * files on disk, e.g. text dragged from a browser.
    */
@@ -426,6 +459,17 @@ export interface AppApi {
   /** Session ids with a builder terminal running right now. */
   runningBuilders: () => Promise<string[]>
   onBuilderEvent: (listener: (event: BuilderTerminalEvent) => void) => () => void
+  /** Sessions flagged as needing a look (finished, stopped with an error, or waiting). */
+  listAttention: () => Promise<Attention[]>
+  /**
+   * Tells the main process which session is on screen (null for none), so it isn't flagged
+   * while the window is focused, and clears its flag.
+   */
+  setViewing: (sessionId: string | null) => void
+  /** The full list of flags, whenever it changes. */
+  onAttentionChanged: (listener: (flags: Attention[]) => void) => () => void
+  /** A notification was clicked: open that session. */
+  onAttentionOpen: (listener: (target: AttentionOpen) => void) => () => void
   /** Opens a plan in the default Markdown app (the session's own plan when `path` is omitted). */
   openPlan: (sessionId: string, path?: string) => Promise<void>
   /** Reads a plan from docs/plans (the session's own plan when `path` is omitted). */

@@ -1,8 +1,8 @@
-import { Archive, ArchiveRestore, Loader2, Plus } from 'lucide-react'
+import { Archive, ArchiveRestore, GitMerge, Loader2, Plus } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import type { Session } from '../../../../shared/types'
+import type { Attention, AttentionReason, Session } from '../../../../shared/types'
 import { PhaseDot } from './phase'
 
 interface SessionSidebarProps {
@@ -10,6 +10,8 @@ interface SessionSidebarProps {
   loading: boolean
   error: string | null
   selectedId: string | null
+  /** Sessions that need a look, by id. */
+  attention: Map<string, Attention>
   onSelect: (id: string | null) => void
   showArchived: boolean
   onToggleArchived: () => void
@@ -22,6 +24,7 @@ export function SessionSidebar({
   loading,
   error,
   selectedId,
+  attention,
   onSelect,
   showArchived,
   onToggleArchived,
@@ -68,6 +71,7 @@ export function SessionSidebar({
                   key={session.id}
                   session={session}
                   selected={session.id === selectedId}
+                  attention={attention.get(session.id) ?? null}
                   onSelect={() => onSelect(session.id)}
                   onArchive={() => onArchive(session, !session.archivedAt)}
                 />
@@ -93,18 +97,28 @@ export function SessionSidebar({
   )
 }
 
+const ATTENTION: Record<AttentionReason, { label: string; dot: string }> = {
+  question: { label: 'Waiting for you', dot: 'bg-amber-500' },
+  permission: { label: 'Waiting for you', dot: 'bg-amber-500' },
+  done: { label: 'New activity', dot: 'bg-blue-500' },
+  error: { label: 'Stopped with an error', dot: 'bg-red-500' }
+}
+
 function SidebarItem({
   session,
   selected,
+  attention,
   onSelect,
   onArchive
 }: {
   session: Session
   selected: boolean
+  attention: Attention | null
   onSelect: () => void
   onArchive: () => void
 }): React.JSX.Element {
   const isArchived = Boolean(session.archivedAt)
+  const flag = attention && !selected ? ATTENTION[attention.reason] : null
   return (
     <li
       className={cn(
@@ -118,9 +132,26 @@ function SidebarItem({
         aria-current={selected ? 'page' : undefined}
         className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-3 text-left outline-none"
       >
-        <PhaseDot phase={session.phase} />
+        {session.mergedAt ? (
+          <span title="Merged" aria-label="Merged" className="flex shrink-0">
+            <GitMerge className="size-3.5 text-violet-500" />
+          </span>
+        ) : (
+          <PhaseDot phase={session.phase} />
+        )}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm">{session.title}</span>
+          <span className="flex items-center gap-2">
+            <span className={cn('min-w-0 flex-1 truncate text-sm', flag && 'font-semibold')}>
+              {session.title}
+            </span>
+            {flag && (
+              <span
+                className={cn('size-2 shrink-0 rounded-full', flag.dot)}
+                title={flag.label}
+                aria-label={flag.label}
+              />
+            )}
+          </span>
           <span className="block truncate text-xs text-muted-foreground" title={session.createdAt}>
             {relativeTime(session.createdAt)}
           </span>
