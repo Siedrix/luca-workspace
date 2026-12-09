@@ -2,10 +2,12 @@ import { Archive, ArchiveRestore, Loader2, Plus } from 'lucide-react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
-import type { Session } from '../../../../shared/types'
-import { PhaseDot } from './phase'
+import { sessionKind, type Session, type SessionKind } from '../../../../shared/types'
+import { PhaseDot, ResearchDot } from './phase'
 
 interface SessionSidebarProps {
+  /** Only changes the empty text; `sessions` is already filtered to this kind. */
+  kind: SessionKind
   sessions: Session[]
   loading: boolean
   error: string | null
@@ -18,6 +20,7 @@ interface SessionSidebarProps {
 
 /** Claude-style left column: New session on top, then the sessions, newest first. */
 export function SessionSidebar({
+  kind,
   sessions,
   loading,
   error,
@@ -59,7 +62,11 @@ export function SessionSidebar({
             <p className="px-3 py-2 text-sm text-destructive">{error}</p>
           ) : visible.length === 0 ? (
             <p className="px-3 py-2 text-sm text-muted-foreground">
-              {showArchived ? 'No archived sessions.' : 'No sessions yet.'}
+              {showArchived
+                ? 'No archived sessions.'
+                : kind === 'research'
+                  ? 'No research yet.'
+                  : 'No sessions yet.'}
             </p>
           ) : (
             <ul className="flex flex-col gap-0.5">
@@ -118,7 +125,11 @@ function SidebarItem({
         aria-current={selected ? 'page' : undefined}
         className="flex min-w-0 flex-1 items-center gap-2 py-2 pl-3 text-left outline-none"
       >
-        <PhaseDot phase={session.phase} />
+        {sessionKind(session) === 'research' ? (
+          <ResearchDot hasDocs={(session.docPaths?.length ?? 0) > 0} />
+        ) : (
+          <PhaseDot phase={session.phase} />
+        )}
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm">{session.title}</span>
           <span className="block truncate text-xs text-muted-foreground" title={session.createdAt}>

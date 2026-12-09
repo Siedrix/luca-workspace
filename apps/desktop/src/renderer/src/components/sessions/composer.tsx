@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, File, Loader2, Paperclip, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useFileDrop } from '@/hooks/use-file-drop'
@@ -16,6 +16,8 @@ interface ComposerProps {
   /** Extra controls on the left of the bottom row, e.g. a picker. */
   footer?: React.ReactNode
   autoFocus?: boolean
+  /** Text the box starts with, e.g. a hand-off from research; the cursor goes at its end. */
+  initialText?: string
   className?: string
 }
 
@@ -31,9 +33,19 @@ export function Composer({
   onStop,
   footer,
   autoFocus,
+  initialText,
   className
 }: ComposerProps): React.JSX.Element {
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initialText ?? '')
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Start typing after a prefilled draft, not before it.
+  useEffect(() => {
+    const box = textareaRef.current
+    if (!box || !box.value) return
+    box.setSelectionRange(box.value.length, box.value.length)
+    // Only on mount: later edits are the user's.
+  }, [])
   const [files, setFiles] = useState<string[]>([])
   const [sending, setSending] = useState(false)
   const canSend = (text.trim().length > 0 || files.length > 0) && !disabled && !busy && !sending
@@ -103,6 +115,7 @@ export function Composer({
         </ul>
       )}
       <textarea
+        ref={textareaRef}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

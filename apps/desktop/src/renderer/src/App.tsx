@@ -5,7 +5,7 @@ import { Onboarding } from '@/pages/onboarding'
 import { Docs } from '@/pages/docs'
 import { Linear } from '@/pages/linear'
 import { Repos } from '@/pages/repos'
-import { Sessions } from '@/pages/sessions'
+import { Sessions, type CodingHandoff } from '@/pages/sessions'
 import { Settings } from '@/pages/settings'
 import type { AppSettings } from '../../shared/types'
 
@@ -16,7 +16,9 @@ const SECTION_KEY = 'section'
 function initialSection(): Section {
   try {
     const saved = localStorage.getItem(SECTION_KEY)
-    return saved === 'repos' || saved === 'docs' || saved === 'linear' ? saved : 'sessions'
+    return saved === 'research' || saved === 'repos' || saved === 'docs' || saved === 'linear'
+      ? saved
+      : 'sessions'
   } catch {
     return 'sessions'
   }
@@ -26,6 +28,8 @@ function App(): React.JSX.Element | null {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [section, setSection] = useState<Section>(initialSection)
   const [view, setView] = useState<View>(section)
+  // A research report handed to a new coding session, until the coding page uses it.
+  const [handoff, setHandoff] = useState<CodingHandoff | null>(null)
 
   useEffect(() => {
     window.api.getSettings().then(setSettings)
@@ -75,8 +79,24 @@ function App(): React.JSX.Element | null {
         onOpenSettings={() => setView('settings')}
       />
       {/* Keyed on the folder so switching work folders starts each section fresh. */}
-      {section === 'sessions' ? (
-        <Sessions key={settings.workspacePath} workspacePath={settings.workspacePath} />
+      {section === 'research' ? (
+        <Sessions
+          key={`${settings.workspacePath}:research`}
+          kind="research"
+          workspacePath={settings.workspacePath}
+          onStartCoding={(next) => {
+            setHandoff(next)
+            changeSection('sessions')
+          }}
+        />
+      ) : section === 'sessions' ? (
+        <Sessions
+          key={`${settings.workspacePath}:code`}
+          kind="code"
+          workspacePath={settings.workspacePath}
+          handoff={handoff}
+          onHandoffUsed={() => setHandoff(null)}
+        />
       ) : section === 'linear' ? (
         <Linear />
       ) : section === 'docs' ? (

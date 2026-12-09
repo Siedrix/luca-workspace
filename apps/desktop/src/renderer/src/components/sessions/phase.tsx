@@ -32,3 +32,27 @@ export function PhaseBadge({ phase }: { phase: SessionPhase }): React.JSX.Elemen
     </Badge>
   )
 }
+
+/** Research sessions don't change phase: the dot turns blue once a report exists. */
+export function ResearchDot({ hasDocs }: { hasDocs: boolean }): React.JSX.Element {
+  const label = hasDocs ? 'Report written' : 'No report yet'
+  return (
+    <span
+      className={cn(
+        'size-2 shrink-0 rounded-full',
+        hasDocs ? 'bg-sky-500' : 'bg-muted-foreground/60'
+      )}
+      title={label}
+      aria-label={label}
+    />
+  )
+}
+
+export function ResearchBadge({ hasDocs }: { hasDocs: boolean }): React.JSX.Element {
+  return (
+    <Badge variant="outline" className="gap-1.5">
+      <ResearchDot hasDocs={hasDocs} />
+      Research
+    </Badge>
+  )
+}
