@@ -166,10 +166,16 @@ export async function getGitHubUser(login: unknown): Promise<GitHubUser> {
 }
 
 /**
- * PRs by `login` merged into `main` in any org repo since `since` (YYYY-MM-DD), newest first.
+ * PRs by `login` merged into `main` since `since` (YYYY-MM-DD), newest first, counting only org
+ * repos named in `repos` (lowercased): the repos cloned in the work folder, which are the ones
+ * that matter. PRs in org repos with no local folder are left out.
  * This counts PRs merged into `main` only: direct pushes to `main` aren't counted.
  */
-export async function listMergedToMain(login: string, since: string): Promise<TeamMergedPr[]> {
+export async function listMergedToMain(
+  login: string,
+  since: string,
+  repos: ReadonlySet<string>
+): Promise<TeamMergedPr[]> {
   if (!isGitHubLogin(login)) throw new Error('That is not a valid GitHub login.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('Bad date.')
   const search = (...filters: string[]): Promise<string> =>
@@ -216,6 +222,10 @@ export async function listMergedToMain(login: string, since: string): Promise<Te
   }>
   return (
     raw
+      .filter((pr) => {
+        const name = pr.repository.name ?? pr.repository.nameWithOwner?.split('/').pop() ?? ''
+        return repos.has(name.toLowerCase())
+      })
       // Search results have no mergedAt; for a merged PR, closedAt is when it was merged.
       .map((pr) => ({
         number: pr.number,

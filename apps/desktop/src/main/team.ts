@@ -3,6 +3,7 @@ import { readFile, rm } from 'fs/promises'
 import { join } from 'path'
 import { getGitHubUser, isGitHubLogin, listMergedToMain } from './github'
 import { listAssigneeInProgress } from './linear'
+import { scanWorkspace } from './workspace'
 import { queueFileTask, writeJsonAtomic } from './json-file'
 import type {
   GitHubUser,
@@ -10,6 +11,7 @@ import type {
   TeamMember,
   TeamMemberActivity,
   TeamMemberInput,
+  TeamMergedPr,
   TeamRoster
 } from '../shared/types'
 
@@ -231,6 +233,17 @@ export async function readMemberActivity(
   }
 }
 
+/** Merged PRs, counting only repos with a folder in the work folder. */
+async function mergedInLocalRepos(
+  root: string,
+  login: string,
+  since: string
+): Promise<TeamMergedPr[]> {
+  const { repos } = await scanWorkspace(root)
+  if (repos.length === 0) throw new Error('No repos in the work folder to check.')
+  return listMergedToMain(login, since, new Set(repos.map((r) => r.name.toLowerCase())))
+}
+
 function daysAgo(days: number): string {
   const d = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
   return d.toISOString().slice(0, 10)
@@ -255,7 +268,7 @@ export async function refreshMemberActivity(
   const since = daysAgo(MERGED_DAYS)
   const [issues, merged] = await Promise.allSettled([
     member.linear ? listAssigneeInProgress(member.linear.id) : Promise.resolve([]),
-    member.github ? listMergedToMain(member.github.login, since) : Promise.resolve([])
+    member.github ? mergedInLocalRepos(root, member.github.login, since) : Promise.resolve([])
   ])
 
   const file = activityPath(root, memberId)

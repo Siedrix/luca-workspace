@@ -452,7 +452,7 @@ function MemberDetail({
 
         <Section
           title="Merged to main"
-          source="last 14 days"
+          source="last 14 days · local repos"
           count={member.github && activity ? activity.github.merged.length : null}
         >
           {!member.github ? (
