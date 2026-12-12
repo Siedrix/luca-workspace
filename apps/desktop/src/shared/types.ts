@@ -455,6 +455,9 @@ export interface TeamLinearIssue {
     url?: string
     icon?: string | null
     color?: string | null
+    /** Linear's project status and progress (0 to 1). Missing in older snapshots. */
+    status?: { name: string; type: string; color: string } | null
+    progress?: number
     /**
      * The Active initiative (JTBD) led by the team that holds this project; null for a KTLO
      * project outside any. Missing in snapshots saved before issues were grouped by initiative.

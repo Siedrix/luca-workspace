@@ -627,6 +627,16 @@ function InitiativeGroup({
   )
 }
 
+/** "In Progress · 80% done", for the hover on a project's hexagon. */
+function projectStatus(project: IssueProject): string | null {
+  if (!project) return null
+  const parts = [
+    project.status?.name,
+    typeof project.progress === 'number' && `${Math.round(project.progress * 100)}% done`
+  ].filter(Boolean)
+  return parts.length ? parts.join(' · ') : null
+}
+
 function ProjectGroup({
   project,
   issues
@@ -642,11 +652,14 @@ function ProjectGroup({
   const url = project?.url
   const heading = (
     <>
-      <Hexagon
-        className="size-4 shrink-0"
-        style={{ color: project?.color ?? undefined }}
-        aria-hidden
-      />
+      <span className="flex shrink-0" title={projectStatus(project) ?? undefined}>
+        <Hexagon
+          className="size-4"
+          style={{ color: project?.color ?? undefined }}
+          aria-label={projectStatus(project) ?? undefined}
+          aria-hidden={!projectStatus(project)}
+        />
+      </span>
       <span className="truncate">{project?.name ?? 'No project'}</span>
       <span className="text-xs font-normal text-muted-foreground tabular-nums">
         {issueCounts(issues)}

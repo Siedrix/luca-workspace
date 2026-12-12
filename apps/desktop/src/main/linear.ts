@@ -498,7 +498,8 @@ export async function listAssigneeIssues(
             state { name color type }
             team { ${TEAM} }
             project {
-              id name url icon color
+              id name url icon color progress
+              status { name type color }
               initiatives(first: 5) {
                 nodes { id name url icon color status leadTeam { key } }
               }
