@@ -268,6 +268,9 @@ function RosterRow({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             <span className="truncate font-medium">{member.name}</span>
+            {member.role && (
+              <span className="truncate text-xs text-muted-foreground">{member.role}</span>
+            )}
             {missing.length > 0 && (
               <span
                 className="size-1.5 shrink-0 rounded-full bg-amber-500"
@@ -330,6 +333,7 @@ function MemberDetail({
       <header className="flex flex-wrap items-center gap-3 border-b px-6 py-3">
         {memberAvatar(member)}
         <h2 className="truncate text-base font-semibold">{member.name}</h2>
+        {member.role && <span className="text-sm text-muted-foreground">{member.role}</span>}
         <div className="flex items-center gap-1">
           {member.linear && linearUrl && (
             <Button

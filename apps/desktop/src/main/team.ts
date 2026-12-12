@@ -117,7 +117,8 @@ function cleanInput(input: unknown): TeamMemberInput {
   const v = (input ?? {}) as Record<string, unknown>
   const name = str(v.name).trim()
   if (!name) throw new Error('Give the member a name.')
-  return { name, linear: cleanLinear(v.linear), github: cleanGitHub(v.github) }
+  const role = str(v.role).trim() || null
+  return { name, role, linear: cleanLinear(v.linear), github: cleanGitHub(v.github) }
 }
 
 /** No two members may share a Linear user or a GitHub login. */

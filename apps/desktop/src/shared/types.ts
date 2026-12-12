@@ -409,6 +409,8 @@ export interface TeamLinearUser {
 export interface TeamMember {
   id: string
   name: string
+  /** What they do on the team, e.g. "Backend". Missing in members saved before roles existed. */
+  role?: string | null
   linear: TeamLinearUser | null
   github: GitHubUser | null
   createdAt: string
@@ -424,6 +426,7 @@ export interface TeamRoster {
 
 export interface TeamMemberInput {
   name: string
+  role: string | null
   linear: TeamLinearUser | null
   github: GitHubUser | null
 }

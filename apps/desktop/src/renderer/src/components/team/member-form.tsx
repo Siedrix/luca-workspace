@@ -14,7 +14,7 @@ import type {
 
 type Loaded<T> = { list: T[] | null; error: string | null }
 
-/** Add or edit a team member: a name, a Linear user and a GitHub user (both optional). */
+/** Add or edit a team member: a name, a role, a Linear user and a GitHub user (all but the name optional). */
 export function MemberForm({
   member,
   onSaved,
@@ -26,6 +26,7 @@ export function MemberForm({
   onCancel: () => void
 }): React.JSX.Element {
   const [name, setName] = useState(member?.name ?? '')
+  const [role, setRole] = useState(member?.role ?? '')
   const [linear, setLinear] = useState<TeamLinearUser | null>(member?.linear ?? null)
   const [github, setGithub] = useState<GitHubUser | null>(member?.github ?? null)
   // Used when the org member list can't be loaded: a login typed by hand, checked on save.
@@ -83,7 +84,12 @@ export function MemberForm({
             ? github
             : await window.api.getGitHubUser(login)
       }
-      const input: TeamMemberInput = { name: name.trim(), linear, github: gh }
+      const input: TeamMemberInput = {
+        name: name.trim(),
+        role: role.trim() || null,
+        linear,
+        github: gh
+      }
       const saved = member
         ? await window.api.updateTeamMember(member.id, input)
         : await window.api.addTeamMember(input)
@@ -123,6 +129,29 @@ export function MemberForm({
             <X />
           </Button>
         </div>
+
+        <Field label="Name">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            disabled={saving}
+            autoFocus
+            aria-label="Name"
+            placeholder="Ana López"
+            className="h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring"
+          />
+        </Field>
+
+        <Field label="Role">
+          <input
+            value={role}
+            onChange={(e) => setRole(e.target.value)}
+            disabled={saving}
+            aria-label="Role"
+            placeholder="Backend, Design, QA…"
+            className="h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring"
+          />
+        </Field>
 
         <Field label="Linear user">
           {linearUsers.error ? (
@@ -188,18 +217,6 @@ export function MemberForm({
               disabled={saving}
             />
           )}
-        </Field>
-
-        <Field label="Name">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={saving}
-            autoFocus={!!member}
-            aria-label="Name"
-            placeholder="Ana López"
-            className="h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring"
-          />
         </Field>
 
         {error && <p className="text-xs text-destructive">{error}</p>}
