@@ -116,9 +116,10 @@ function cleanGitHub(value: unknown): GitHubUser | null {
 function cleanInput(input: unknown): TeamMemberInput {
   const v = (input ?? {}) as Record<string, unknown>
   const name = str(v.name).trim()
-  if (!name) throw new Error('Give the member a name.')
+  if (!name) throw new Error('Give the member a full name.')
+  const nickname = str(v.nickname).trim() || null
   const role = str(v.role).trim() || null
-  return { name, role, linear: cleanLinear(v.linear), github: cleanGitHub(v.github) }
+  return { name, nickname, role, linear: cleanLinear(v.linear), github: cleanGitHub(v.github) }
 }
 
 /** No two members may share a Linear user or a GitHub login. */
@@ -126,10 +127,10 @@ function checkUnique(roster: TeamRoster, input: TeamMemberInput, exceptId?: stri
   for (const m of roster.members) {
     if (m.id === exceptId) continue
     if (input.linear && m.linear?.id === input.linear.id) {
-      throw new Error(`${m.name} is already linked to that Linear user.`)
+      throw new Error(`${m.nickname || m.name} is already linked to that Linear user.`)
     }
     if (input.github && m.github?.login.toLowerCase() === input.github.login.toLowerCase()) {
-      throw new Error(`${m.name} is already linked to @${input.github.login}.`)
+      throw new Error(`${m.nickname || m.name} is already linked to @${input.github.login}.`)
     }
   }
 }

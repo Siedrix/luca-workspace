@@ -14,7 +14,7 @@ import type {
 
 type Loaded<T> = { list: T[] | null; error: string | null }
 
-/** Add or edit a team member: a name, a role, a Linear user and a GitHub user (all but the name optional). */
+/** Add or edit a team member: a nickname, a full name, a role and Linear and GitHub users (only the full name is required). */
 export function MemberForm({
   member,
   onSaved,
@@ -25,6 +25,7 @@ export function MemberForm({
   onSaved: (member: TeamMember) => void
   onCancel: () => void
 }): React.JSX.Element {
+  const [nickname, setNickname] = useState(member?.nickname ?? '')
   const [name, setName] = useState(member?.name ?? '')
   const [role, setRole] = useState(member?.role ?? '')
   const [linear, setLinear] = useState<TeamLinearUser | null>(member?.linear ?? null)
@@ -67,6 +68,7 @@ export function MemberForm({
   const pickLinear = (user: TeamLinearUser | null): void => {
     setLinear(user)
     if (user && !name.trim()) setName(user.name)
+    if (user && !nickname.trim() && user.displayName) setNickname(user.displayName)
   }
 
   const githubFallback = orgMembers.error !== null
@@ -86,6 +88,7 @@ export function MemberForm({
       }
       const input: TeamMemberInput = {
         name: name.trim(),
+        nickname: nickname.trim() || null,
         role: role.trim() || null,
         linear,
         github: gh
@@ -130,13 +133,24 @@ export function MemberForm({
           </Button>
         </div>
 
-        <Field label="Name">
+        <Field label="Nickname">
+          <input
+            value={nickname}
+            onChange={(e) => setNickname(e.target.value)}
+            disabled={saving}
+            autoFocus
+            aria-label="Nickname"
+            placeholder="Ana"
+            className="h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring"
+          />
+        </Field>
+
+        <Field label="Full name">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             disabled={saving}
-            autoFocus
-            aria-label="Name"
+            aria-label="Full name"
             placeholder="Ana López"
             className="h-9 rounded-md border bg-background px-3 text-sm outline-none focus-visible:border-ring"
           />

@@ -11,3 +11,8 @@ export function without<T>(record: Record<string, T>, key: string): Record<strin
   delete next[key]
   return next
 }
+
+/** The name the app shows for a member: their nickname, or their full name. */
+export function memberLabel(member: { name: string; nickname?: string | null }): string {
+  return member.nickname || member.name
+}

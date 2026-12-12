@@ -408,7 +408,10 @@ export interface TeamLinearUser {
 
 export interface TeamMember {
   id: string
+  /** Full name. */
   name: string
+  /** What the app shows; falls back to the full name. Missing in members saved before nicknames. */
+  nickname?: string | null
   /** What they do on the team, e.g. "Backend". Missing in members saved before roles existed. */
   role?: string | null
   linear: TeamLinearUser | null
@@ -426,6 +429,7 @@ export interface TeamRoster {
 
 export interface TeamMemberInput {
   name: string
+  nickname: string | null
   role: string | null
   linear: TeamLinearUser | null
   github: GitHubUser | null

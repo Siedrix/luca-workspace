@@ -12,7 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Alert, Avatar, PriorityLabel, TeamBadge } from '@/components/linear/bits'
 import { MemberForm } from '@/components/team/member-form'
-import { githubAvatarUser, without } from '@/lib/team'
+import { githubAvatarUser, memberLabel, without } from '@/lib/team'
 import { ipcErrorMessage } from '@/lib/errors'
 import { relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -235,10 +235,12 @@ function pickFresh(
 }
 
 function memberAvatar(member: TeamMember): React.JSX.Element {
-  if (member.linear) return <Avatar user={{ ...member.linear, name: member.name }} />
+  if (member.linear) return <Avatar user={{ ...member.linear, name: memberLabel(member) }} />
   if (member.github)
-    return <Avatar user={{ ...githubAvatarUser(member.github), name: member.name }} />
-  return <Avatar user={{ id: member.id, name: member.name, displayName: '', avatarUrl: null }} />
+    return <Avatar user={{ ...githubAvatarUser(member.github), name: memberLabel(member) }} />
+  return (
+    <Avatar user={{ id: member.id, name: memberLabel(member), displayName: '', avatarUrl: null }} />
+  )
 }
 
 function RosterRow({
@@ -267,7 +269,9 @@ function RosterRow({
         {memberAvatar(member)}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
-            <span className="truncate font-medium">{member.name}</span>
+            <span className="truncate font-medium" title={member.name}>
+              {memberLabel(member)}
+            </span>
             {member.role && (
               <span className="truncate text-xs text-muted-foreground">{member.role}</span>
             )}
@@ -332,8 +336,15 @@ function MemberDetail({
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex flex-wrap items-center gap-3 border-b px-6 py-3">
         {memberAvatar(member)}
-        <h2 className="truncate text-base font-semibold">{member.name}</h2>
-        {member.role && <span className="text-sm text-muted-foreground">{member.role}</span>}
+        <h2 className="truncate text-base font-semibold">{memberLabel(member)}</h2>
+        {member.nickname && member.nickname !== member.name && (
+          <span className="truncate text-sm text-muted-foreground">{member.name}</span>
+        )}
+        {member.role && (
+          <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+            {member.role}
+          </span>
+        )}
         <div className="flex items-center gap-1">
           {member.linear && linearUrl && (
             <Button
@@ -389,7 +400,7 @@ function MemberDetail({
                   })
                 }
               >
-                Remove {member.name}?
+                Remove {memberLabel(member)}?
               </Button>
               <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
                 Cancel
