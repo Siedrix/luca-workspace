@@ -637,6 +637,7 @@ function projectStatus(project: IssueProject): string | null {
   return parts.length ? parts.join(' · ') : null
 }
 
+/** A project's heading; collapsed by default, opened to see its issues. */
 function ProjectGroup({
   project,
   issues
@@ -644,73 +645,68 @@ function ProjectGroup({
   project: IssueProject
   issues: TeamLinearIssue[]
 }): React.JSX.Element {
-  const [showDone, setShowDone] = useState(false)
-  const open = issues.filter((i) => !isDone(i))
-  const done = issues
-    .filter(isDone)
-    .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))
+  const [expanded, setExpanded] = useState(false)
+  // In progress first, then done, newest first.
+  const sorted = [
+    ...issues.filter((i) => !isDone(i)),
+    ...issues
+      .filter(isDone)
+      .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))
+  ]
   const url = project?.url
-  const heading = (
-    <>
-      <span className="flex shrink-0" title={projectStatus(project) ?? undefined}>
-        <Hexagon
-          className="size-4"
-          style={{ color: project?.color ?? undefined }}
-          aria-label={projectStatus(project) ?? undefined}
-          aria-hidden={!projectStatus(project)}
-        />
-      </span>
-      <span className="truncate">{project?.name ?? 'No project'}</span>
-      <span className="text-xs font-normal text-muted-foreground tabular-nums">
-        {issueCounts(issues)}
-      </span>
-    </>
-  )
+  const status = projectStatus(project)
   return (
     <div className="flex flex-col">
-      {url ? (
+      <div className="group flex items-center rounded-md hover:bg-muted/40">
         <button
           type="button"
-          onClick={() => window.api.openExternal(url)}
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium outline-none hover:bg-muted/40 focus-visible:bg-muted/60"
-        >
-          {heading}
-        </button>
-      ) : (
-        <div
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
           className={cn(
-            'flex items-center gap-2 px-2 py-1.5 text-sm font-medium',
+            'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium outline-none focus-visible:bg-muted/60',
             !project && 'text-muted-foreground'
           )}
         >
-          {heading}
-        </div>
-      )}
-      <ul className="flex flex-col pl-6">
-        {open.map((issue) => (
-          <IssueRow key={issue.id} issue={issue} />
-        ))}
-        {done.length > 0 && (
-          <li>
-            <button
-              type="button"
-              onClick={() => setShowDone((v) => !v)}
-              aria-expanded={showDone}
-              className={cn(
-                'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground outline-none hover:bg-muted/40 hover:text-foreground focus-visible:bg-muted/60',
-                open.length > 0 && 'border-t'
-              )}
-            >
-              <ChevronRight
-                className={cn('size-3.5 transition-transform', showDone && 'rotate-90')}
-                aria-hidden
-              />
-              {done.length} done in the last 14 days
-            </button>
-          </li>
+          <ChevronRight
+            className={cn(
+              'size-3.5 shrink-0 text-muted-foreground transition-transform',
+              expanded && 'rotate-90'
+            )}
+            aria-hidden
+          />
+          <span className="flex shrink-0" title={status ?? undefined}>
+            <Hexagon
+              className="size-4"
+              style={{ color: project?.color ?? undefined }}
+              aria-label={status ?? undefined}
+              aria-hidden={!status}
+            />
+          </span>
+          <span className="truncate">{project?.name ?? 'No project'}</span>
+          <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+            {issueCounts(issues)}
+          </span>
+        </button>
+        {url && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            className="mr-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+            aria-label="Open project in Linear"
+            title="Open in Linear"
+            onClick={() => window.api.openExternal(url)}
+          >
+            <ExternalLink />
+          </Button>
         )}
-        {showDone && done.map((issue) => <IssueRow key={issue.id} issue={issue} />)}
-      </ul>
+      </div>
+      {expanded && (
+        <ul className="flex flex-col pl-6">
+          {sorted.map((issue) => (
+            <IssueRow key={issue.id} issue={issue} />
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
