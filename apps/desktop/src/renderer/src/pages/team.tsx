@@ -7,6 +7,7 @@ import {
   GitMerge,
   Hexagon,
   Pencil,
+  Rocket,
   Plus,
   RefreshCw,
   Trash2,
@@ -20,6 +21,7 @@ import { ipcErrorMessage } from '@/lib/errors'
 import { relativeTime } from '@/lib/time'
 import { cn } from '@/lib/utils'
 import type {
+  TeamIssueInitiative,
   TeamLinearIssue,
   TeamMember,
   TeamMemberActivity,
@@ -447,9 +449,9 @@ function MemberDetail({
                   Nothing in progress or done in the last 14 days in Luca Tech initiatives.
                 </Empty>
               ) : (
-                <div className="flex flex-col gap-4">
-                  {byProject(activity.linear.issues).map((group) => (
-                    <ProjectGroup key={group.project?.id ?? 'none'} {...group} />
+                <div className="flex flex-col gap-6">
+                  {byInitiative(activity.linear.issues).map((group) => (
+                    <InitiativeGroup key={group.initiative?.id ?? 'none'} {...group} />
                   ))}
                 </div>
               )}
@@ -552,6 +554,76 @@ function byProject(
       b.issues.filter((i) => !isDone(i)).length - a.issues.filter((i) => !isDone(i)).length ||
       b.issues.length - a.issues.length ||
       (a.project?.name ?? '').localeCompare(b.project?.name ?? '')
+  )
+}
+
+/** Issues grouped by initiative (JTBD), most in progress first; projects outside any go last. */
+function byInitiative(
+  issues: TeamLinearIssue[]
+): { initiative: TeamIssueInitiative | null; issues: TeamLinearIssue[] }[] {
+  const groups = new Map<
+    string,
+    { initiative: TeamIssueInitiative | null; issues: TeamLinearIssue[] }
+  >()
+  for (const issue of issues) {
+    const initiative = issue.project?.initiative ?? null
+    const key = initiative?.id ?? ''
+    const group = groups.get(key) ?? { initiative, issues: [] }
+    group.issues.push(issue)
+    groups.set(key, group)
+  }
+  const open = (g: { issues: TeamLinearIssue[] }): number =>
+    g.issues.filter((i) => !isDone(i)).length
+  return [...groups.values()].sort(
+    (a, b) =>
+      Number(!a.initiative) - Number(!b.initiative) ||
+      open(b) - open(a) ||
+      b.issues.length - a.issues.length ||
+      (a.initiative?.name ?? '').localeCompare(b.initiative?.name ?? '')
+  )
+}
+
+function InitiativeGroup({
+  initiative,
+  issues
+}: {
+  initiative: TeamIssueInitiative | null
+  issues: TeamLinearIssue[]
+}): React.JSX.Element {
+  const heading = (
+    <>
+      <Rocket
+        className="size-4 shrink-0"
+        style={{ color: initiative?.color ?? undefined }}
+        aria-hidden
+      />
+      <span className="truncate">{initiative?.name ?? 'Other projects'}</span>
+      <span className="ml-auto shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+        {issueCounts(issues)}
+      </span>
+    </>
+  )
+  const headingClass =
+    'flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-semibold outline-none'
+  return (
+    <div className="flex flex-col gap-1">
+      {initiative ? (
+        <button
+          type="button"
+          onClick={() => window.api.openExternal(initiative.url)}
+          className={cn(headingClass, 'hover:bg-muted/40 focus-visible:bg-muted/60')}
+        >
+          {heading}
+        </button>
+      ) : (
+        <div className={cn(headingClass, 'text-muted-foreground')}>{heading}</div>
+      )}
+      <div className="ml-4 flex flex-col gap-3 border-l pl-2">
+        {byProject(issues).map((group) => (
+          <ProjectGroup key={group.project?.id ?? 'none'} {...group} />
+        ))}
+      </div>
+    </div>
   )
 }
 

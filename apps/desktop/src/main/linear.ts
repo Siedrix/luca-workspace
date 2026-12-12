@@ -9,6 +9,7 @@ import type {
   LinearInitiativeStatus,
   LinearStatus,
   LinearTeam,
+  TeamIssueInitiative,
   TeamLinearIssue,
   TeamLinearUser
 } from '../shared/types'
@@ -496,7 +497,12 @@ export async function listAssigneeIssues(
             id identifier title url priority updatedAt completedAt
             state { name color type }
             team { ${TEAM} }
-            project { id name url icon color }
+            project {
+              id name url icon color
+              initiatives(first: 5) {
+                nodes { id name url icon color status leadTeam { key } }
+              }
+            }
           }
         }
       }`,
@@ -511,5 +517,31 @@ export async function listAssigneeIssues(
     if (!data.issues.pageInfo.hasNextPage) break
     after = data.issues.pageInfo.endCursor
   }
-  return nodes.filter((n) => !NOT_WORK_STATES.has(n.state.name.trim().toLowerCase()))
+  return nodes
+    .filter((n) => !NOT_WORK_STATES.has(n.state.name.trim().toLowerCase()))
+    .map((n) => ({ ...n, project: n.project && withInitiative(n.project) }))
+}
+
+type RawIssueProject = NonNullable<TeamLinearIssue['project']> & {
+  initiatives?: {
+    nodes: (TeamIssueInitiative & { status: string; leadTeam: { key: string } | null })[]
+  }
+}
+
+/**
+ * Picks the project's initiative to group it under: an Active one led by TEAM_INITIATIVES_LEAD,
+ * preferring a JTBD when a project sits in several.
+ */
+function withInitiative(raw: RawIssueProject): TeamLinearIssue['project'] {
+  const { initiatives, ...project } = raw
+  const candidates = (initiatives?.nodes ?? []).filter(
+    (i) => i.status === 'Active' && i.leadTeam?.key === TEAM_INITIATIVES_LEAD
+  )
+  const pick = candidates.find((i) => /^JTBD\b/i.test(i.name)) ?? candidates[0] ?? null
+  return {
+    ...project,
+    initiative: pick
+      ? { id: pick.id, name: pick.name, url: pick.url, icon: pick.icon, color: pick.color }
+      : null
+  }
 }

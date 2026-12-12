@@ -455,7 +455,20 @@ export interface TeamLinearIssue {
     url?: string
     icon?: string | null
     color?: string | null
+    /**
+     * The Active initiative (JTBD) led by the team that holds this project; null for a KTLO
+     * project outside any. Missing in snapshots saved before issues were grouped by initiative.
+     */
+    initiative?: TeamIssueInitiative | null
   } | null
+}
+
+export interface TeamIssueInitiative {
+  id: string
+  name: string
+  url: string
+  icon: string | null
+  color: string | null
 }
 
 /** A PR merged into `main` by a member. */
