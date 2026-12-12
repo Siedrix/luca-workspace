@@ -375,6 +375,21 @@ export interface LinearInitiativeDetail extends LinearInitiative {
   projects: LinearProject[]
 }
 
+/** An issue as listed on a project page. */
+export interface LinearProjectIssue {
+  id: string
+  identifier: string
+  title: string
+  url: string
+  /** 0 none, 1 urgent, 2 high, 3 medium, 4 low. */
+  priority: number
+  updatedAt: string
+  /** `type` is triage, backlog, unstarted, started, completed or canceled. */
+  state: { name: string; type: string; color: string; position: number }
+  assignee: LinearUser | null
+  team: LinearTeam | null
+}
+
 export interface LinearProjectDetail extends LinearProject {
   /** The project's long description, as markdown. */
   content: string | null
@@ -387,6 +402,10 @@ export interface LinearProjectDetail extends LinearProject {
     createdAt: string
     author: string | null
   } | null
+  /** Sorted by state (started first), then state position, priority and recency. */
+  issues: LinearProjectIssue[]
+  /** True when the project has more issues than were fetched. */
+  issuesTruncated: boolean
 }
 
 export interface LinearInitiativesQuery {
