@@ -26,7 +26,15 @@ import { listDocs, openDoc, readDoc, unwatchDocs, watchDocs } from './docs'
 import { startBuild } from './build'
 import { moveToBranch } from './move'
 import { openPullRequest, pushToEnv } from './qa'
-import { cloneOrgRepo, missingOrgRepos } from './github'
+import { cloneOrgRepo, getGitHubUser, listOrgMembers, missingOrgRepos } from './github'
+import {
+  addMember,
+  listTeam,
+  readMemberActivity,
+  refreshMemberActivity,
+  removeMember,
+  updateMember
+} from './team'
 import { branchStatus } from './changes'
 import { pickAttachmentFiles, saveAttachments, stageBuilderAttachments } from './attachments'
 import {
@@ -36,6 +44,7 @@ import {
   linearStatus,
   listLinearInitiatives,
   listLinearTeams,
+  listLinearUsers,
   setLinearApiKey
 } from './linear'
 import {
@@ -240,6 +249,23 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('linear:initiatives', (_event, query) => listLinearInitiatives(query))
   ipcMain.handle('linear:initiative', (_event, id) => getLinearInitiative(id))
   ipcMain.handle('linear:project', (_event, id) => getLinearProject(id))
+  ipcMain.handle('linear:users', () => listLinearUsers())
+
+  ipcMain.handle('github:org-members', () => listOrgMembers())
+  ipcMain.handle('github:user', (_event, login) => getGitHubUser(login))
+
+  ipcMain.handle('team:list', async () => listTeam(await requireWorkspace()))
+  ipcMain.handle('team:add', async (_event, input) => addMember(await requireWorkspace(), input))
+  ipcMain.handle('team:update', async (_event, id, input) =>
+    updateMember(await requireWorkspace(), id, input)
+  )
+  ipcMain.handle('team:remove', async (_event, id) => removeMember(await requireWorkspace(), id))
+  ipcMain.handle('team:activity', async (_event, id) =>
+    readMemberActivity(await requireWorkspace(), id)
+  )
+  ipcMain.handle('team:refresh', async (_event, id) =>
+    refreshMemberActivity(await requireWorkspace(), id)
+  )
 
   ipcMain.handle('docs:list', async () => listDocs(await requireWorkspace()))
   ipcMain.handle('docs:read', async (_event, path) => readDoc(await requireWorkspace(), path))

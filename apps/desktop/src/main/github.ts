@@ -4,7 +4,7 @@ import { join } from 'path'
 import { promisify } from 'util'
 import { pathEnv } from './planner'
 import { currentBranch } from './workspace'
-import type { GitRepo, RemoteRepo } from '../shared/types'
+import type { GitHubUser, GitRepo, RemoteRepo, TeamMergedPr } from '../shared/types'
 
 const run = promisify(execFile)
 
@@ -106,4 +106,104 @@ export async function cloneOrgRepo(root: string, name: string): Promise<GitRepo>
   } finally {
     cloning.delete(repo.name)
   }
+}
+
+/** The org's members, cached for the session; they change rarely. */
+let lastMembers: GitHubUser[] | null = null
+
+/** Members of the org, sorted by login. Rejects with a clear message when the token can't see them. */
+export async function listOrgMembers(): Promise<GitHubUser[]> {
+  if (lastMembers) return lastMembers
+  let out: string
+  try {
+    // --paginate prints one JSON array per page; --jq flattens them to one object per line.
+    out = await gh(
+      process.cwd(),
+      'api',
+      `orgs/${GITHUB_ORG}/members`,
+      '--paginate',
+      '--jq',
+      '.[] | {login, avatar_url}'
+    )
+  } catch (err) {
+    throw new Error(
+      `Couldn't list the ${GITHUB_ORG} members on GitHub (${(err as Error).message}). Type a login instead.`,
+      { cause: err }
+    )
+  }
+  const members = out
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { login: string; avatar_url: string | null })
+    .map((m) => ({ login: m.login, name: null, avatarUrl: m.avatar_url || null }))
+    .sort((a, b) => a.login.localeCompare(b.login, undefined, { sensitivity: 'base' }))
+  lastMembers = members
+  return members
+}
+
+/** GitHub logins: letters, digits and single hyphens, up to 39 characters. */
+const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/
+
+export function isGitHubLogin(login: unknown): login is string {
+  return typeof login === 'string' && LOGIN.test(login)
+}
+
+/** Looks up one user by login, for a login typed by hand. */
+export async function getGitHubUser(login: unknown): Promise<GitHubUser> {
+  const trimmed = typeof login === 'string' ? login.trim().replace(/^@/, '') : ''
+  if (!isGitHubLogin(trimmed)) throw new Error('That is not a valid GitHub login.')
+  let out: string
+  try {
+    out = await gh(process.cwd(), 'api', `users/${trimmed}`)
+  } catch (err) {
+    throw new Error(`GitHub has no user called ${trimmed}.`, { cause: err })
+  }
+  const user = JSON.parse(out) as { login: string; name: string | null; avatar_url: string | null }
+  return { login: user.login, name: user.name || null, avatarUrl: user.avatar_url || null }
+}
+
+/**
+ * PRs by `login` merged into `main` in any org repo since `since` (YYYY-MM-DD), newest first.
+ * This counts PRs merged into `main` only: direct pushes to `main` aren't counted.
+ */
+export async function listMergedToMain(login: string, since: string): Promise<TeamMergedPr[]> {
+  if (!isGitHubLogin(login)) throw new Error('That is not a valid GitHub login.')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('Bad date.')
+  const out = await gh(
+    process.cwd(),
+    'search',
+    'prs',
+    '--owner',
+    GITHUB_ORG,
+    '--author',
+    login,
+    '--merged',
+    '--base',
+    'main',
+    '--merged-at',
+    `>=${since}`,
+    '--limit',
+    '200',
+    '--json',
+    'number,title,url,repository,closedAt'
+  )
+  const raw = JSON.parse(out || '[]') as Array<{
+    number: number
+    title: string
+    url: string
+    repository: { nameWithOwner?: string; name?: string }
+    closedAt: string
+  }>
+  return (
+    raw
+      // Search results have no mergedAt; for a merged PR, closedAt is when it was merged.
+      .map((pr) => ({
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        repository: pr.repository.nameWithOwner ?? `${GITHUB_ORG}/${pr.repository.name ?? ''}`,
+        mergedAt: pr.closedAt
+      }))
+      .sort((a, b) => b.mergedAt.localeCompare(a.mergedAt))
+  )
 }
