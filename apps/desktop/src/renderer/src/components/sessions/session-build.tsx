@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ExternalLink,
   FileInput,
@@ -7,6 +7,7 @@ import {
   GitCommit,
   GitMerge,
   GitPullRequest,
+  Loader2,
   Paperclip,
   TriangleAlert,
   X
@@ -18,6 +19,7 @@ import { ipcErrorMessage } from '@/lib/errors'
 import { changesSummary } from '@/lib/changes'
 import { cn } from '@/lib/utils'
 import { repoHasEnvs, type Session } from '../../../../shared/types'
+import { BranchGate } from './branch-gate'
 import { BuilderTerminal, type BuilderTerminalControl } from './builder-terminal'
 import { ChangesPanel } from './changes-panel'
 import { MoveToBranch } from './move-to-branch'
@@ -76,6 +78,25 @@ export function SessionBuild({
       setAttachError(ipcErrorMessage(err))
     }
   }
+  // Once moved, Claude Code runs in the repo checkout, so only while that is on this branch.
+  const offBranch = session.phase === 'moved' && status !== null && !status.checkedOut
+  // Nothing starts before the first status read; if that read fails, openBuilder still checks.
+  const waiting = session.phase === 'moved' && status === null && !branch.error
+
+  // The branch changed under the builder (the poll noticed): stop it, since unmounting the
+  // terminal only detaches the view. Once per off-branch spell.
+  const stoppedOffBranch = useRef<string | null>(null)
+  useEffect(() => {
+    if (!offBranch) {
+      stoppedOffBranch.current = null
+      return
+    }
+    if (terminalRunning && stoppedOffBranch.current !== session.id) {
+      stoppedOffBranch.current = session.id
+      void window.api.stopBuilder(session.id).catch(() => undefined)
+    }
+  }, [offBranch, terminalRunning, session.id])
+
   const { dragging, handlers } = useFileDrop((paths) => void attach(paths), canAttach)
   const pick = async (): Promise<void> => attach(await window.api.pickAttachments())
 
@@ -229,18 +250,25 @@ export function SessionBuild({
             <FileInput className="size-4" /> Drop to insert the file paths into Claude Code
           </div>
         )}
-        {active ? (
-          // A new key after the move restarts the terminal in the repo, resuming the conversation.
+        {!active ? (
+          <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
+            This session is archived.
+          </div>
+        ) : waiting ? (
+          <div className="flex min-w-0 flex-1 items-center justify-center gap-2 bg-[#0a0a0a] text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Checking branch…
+          </div>
+        ) : offBranch && status ? (
+          <BranchGate session={session} status={status} onDone={() => branch.refresh()} />
+        ) : (
+          // A new key after a move (or a checkout back onto the branch) restarts the terminal in
+          // the repo, resuming the conversation.
           <BuilderTerminal
-            key={`${session.id}:${session.phase}`}
+            key={`${session.id}:${session.phase}:${session.phase === 'moved' && status?.checkedOut}`}
             sessionId={session.id}
             control={terminal}
             onRunningChange={setTerminalRunning}
           />
-        ) : (
-          <div className="flex flex-1 items-center justify-center p-6 text-sm text-muted-foreground">
-            This session is archived.
-          </div>
         )}
         {panel === 'plan' && session.planPath && (
           <PlanPanel

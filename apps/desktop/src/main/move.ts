@@ -2,8 +2,8 @@ import { cp, mkdir, stat } from 'fs/promises'
 import { homedir } from 'os'
 import { join } from 'path'
 import { git, isSessionFolder } from './build'
-import { getSession, SESSION_BRANCH, stepSessionPhase } from './sessions'
-import { stopBuilderAndWait } from './terminal'
+import { getSession, listSessions, SESSION_BRANCH, stepSessionPhase } from './sessions'
+import { runningBuilders, stopBuilderAndWait } from './terminal'
 import { scanWorkspace } from './workspace'
 import type { MoveToBranchInput, Session } from '../shared/types'
 
@@ -25,6 +25,29 @@ async function exists(path: string): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+/**
+ * Another moved session whose builder is running in the same repo checkout. A repo has one
+ * checkout, so while that Claude runs nothing else may change its branch.
+ */
+async function repoHolder(root: string, session: Session): Promise<Session | null> {
+  const running = new Set(runningBuilders())
+  const sessions = await listSessions(root)
+  return (
+    sessions.find(
+      (s) =>
+        s.id !== session.id &&
+        !s.archivedAt &&
+        s.phase === 'moved' &&
+        s.repo === session.repo &&
+        running.has(s.id)
+    ) ?? null
+  )
+}
+
+function holderError(holder: Session, repo: string): Error {
+  return new Error(`${holder.title} is running Claude Code in ${repo}. Stop it first.`)
 }
 
 /** Copies the builder's transcript next to the repo's, so `claude --resume <id>` works there. */
@@ -72,6 +95,9 @@ export async function moveToBranch(root: string, input: MoveToBranchInput): Prom
     if (await git(repo.path, 'status', '--porcelain')) {
       throw new Error(`${repo.name} has uncommitted changes. Commit or stash them first.`)
     }
+    // Checking out the new branch would pull the files out from under another session's Claude.
+    const holder = await repoHolder(root, session)
+    if (holder) throw holderError(holder, repo.name)
 
     // The builder must not write while its files move.
     await stopBuilderAndWait(sessionId)
@@ -115,6 +141,55 @@ export async function moveToBranch(root: string, input: MoveToBranchInput): Prom
       )
     }
     return moved
+  } finally {
+    moving.delete(sessionId)
+  }
+}
+
+/**
+ * Puts the repo checkout back on a moved session's branch, so its builder can run there. Refused
+ * when the checkout has uncommitted changes, when another moved session's builder is running in
+ * the repo, or when the branch is gone. A no-op when the checkout is already on the branch.
+ */
+export async function checkoutSessionBranch(root: string, sessionId: string): Promise<Session> {
+  if (moving.has(sessionId)) throw new Error('This session is already moving.')
+  moving.add(sessionId)
+  try {
+    const session = await getSession(root, sessionId)
+    if (!session) throw new Error('Session not found.')
+    if (session.archivedAt) throw new Error('This session is archived.')
+    if (session.phase !== 'moved') throw new Error('This session has not been moved to a branch.')
+    const repo = (await scanWorkspace(root)).repos.find((r) => r.name === session.repo)
+    if (!repo) throw new Error(`${String(session.repo)} is not a repo in the work folder.`)
+    const branch = session.branch
+
+    // Checks first, so a refused checkout changes nothing.
+    const current = await git(repo.path, 'branch', '--show-current')
+    if (current === branch) return session
+    const holder = await repoHolder(root, session)
+    if (holder) throw holderError(holder, repo.name)
+    if (await git(repo.path, 'status', '--porcelain')) {
+      throw new Error(`${repo.name} has uncommitted changes. Commit or stash them first.`)
+    }
+    const hasRef = (ref: string): Promise<boolean> =>
+      git(repo.path, 'rev-parse', '--verify', '--quiet', ref)
+        .then(() => true)
+        .catch(() => false)
+    if (
+      !(await hasRef(`refs/heads/${branch}`)) &&
+      !(await hasRef(`refs/remotes/origin/${branch}`))
+    ) {
+      throw new Error(`${branch} no longer exists in ${repo.name} (deleted after merge?).`)
+    }
+
+    // A builder of this session can't still be running off branch, but make sure.
+    await stopBuilderAndWait(sessionId)
+    // With only origin's branch, git creates a local branch tracking it.
+    await git(repo.path, 'checkout', branch)
+
+    const updated = await getSession(root, sessionId)
+    if (!updated) throw new Error('Session not found.')
+    return updated
   } finally {
     moving.delete(sessionId)
   }

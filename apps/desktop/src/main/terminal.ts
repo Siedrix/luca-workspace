@@ -4,7 +4,7 @@ import { BrowserWindow } from 'electron'
 import { spawn, type IPty } from 'node-pty'
 import { builderAttachmentDir } from './attachments'
 import { flagSession } from './attention'
-import { builderKickoff, isSessionFolder, type SetupResult } from './build'
+import { builderKickoff, git, isSessionFolder, type SetupResult } from './build'
 import { BUILDER_HOOK_SETTINGS, hookFile, resetHookFile } from './builder-hooks'
 import { findClaude, pathEnv } from './planner'
 import { getSession, patchSession } from './sessions'
@@ -220,6 +220,29 @@ async function startClaude(
 }
 
 /**
+ * A moved session's builder runs in the repo checkout, so only while it's on the session branch.
+ * Throws when the checkout is on another branch (or a detached HEAD).
+ */
+async function requireOnBranch(
+  repo: { name: string; path: string },
+  session: Session
+): Promise<void> {
+  const current = await git(repo.path, 'branch', '--show-current').catch(() => '')
+  if (current !== session.branch) {
+    throw new Error(
+      `${repo.name} is on ${current || 'a detached HEAD'}, not ${session.branch}. Use Move to branch first.`
+    )
+  }
+}
+
+/** The repo a moved session's builder runs in. */
+async function movedRepo(root: string, session: Session): Promise<{ name: string; path: string }> {
+  const repo = (await scanWorkspace(root)).repos.find((r) => r.name === session.repo)
+  if (!repo) throw new Error(`${String(session.repo)} is not a repo in the work folder.`)
+  return repo
+}
+
+/**
  * Attaches to the session's builder terminal, starting real Claude Code in its worktree if it
  * isn't running. On the first start of a building session it first installs the worktree's
  * dependencies in the same terminal, then starts Claude whether or not that worked. Returns the
@@ -233,6 +256,21 @@ export async function openBuilder(
 ): Promise<BuilderTerminalOpen> {
   const existing = builders.get(sessionId)
   if (existing) {
+    // The repo checkout may have changed branch under a moved builder: stop it rather than show
+    // a Claude working on the wrong branch.
+    const current = await getSession(root, String(sessionId))
+    const repo =
+      current?.phase === 'moved'
+        ? (await scanWorkspace(root)).repos.find((r) => r.name === current.repo)
+        : undefined
+    if (current && repo) {
+      try {
+        await requireOnBranch(repo, current)
+      } catch (err) {
+        stopBuilder(sessionId)
+        throw err
+      }
+    }
     if (cols > 0 && rows > 0) existing.pty?.resize(cols | 0, rows | 0)
     return { output: existing.output, running: true }
   }
@@ -247,8 +285,9 @@ export async function openBuilder(
     if (!isSessionFolder(session.worktree)) throw new Error('This session has no worktree.')
     cwd = session.worktree
   } else if (session.phase === 'moved') {
-    const repo = (await scanWorkspace(root)).repos.find((r) => r.name === session.repo)
-    if (!repo) throw new Error(`${String(session.repo)} is not a repo in the work folder.`)
+    const repo = await movedRepo(root, session)
+    // One checkout per repo: Claude resumes only while it's on this session's branch.
+    await requireOnBranch(repo, session)
     cwd = repo.path
   } else {
     throw new Error('This session is still planning.')

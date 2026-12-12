@@ -5,20 +5,46 @@ import { usePlan } from '@/hooks/use-plan'
 import { ipcErrorMessage } from '@/lib/errors'
 import type { Session } from '../../../../shared/types'
 
-/** A branch the plan names (e.g. `feat/video-icon`), else `feat/<slug of the title>`. */
-function suggestBranch(title: string, plan: string | undefined): string {
-  const named = plan?.match(/\b((?:feat|fix|chore|refactor|docs)\/[\w.-]*[\w])/)
-  if (named) return named[1]
-  const slug = title
+const PREFIXES = 'feat|fix|chore|refactor|docs'
+
+/** `some-words` from free text: lowercase ASCII, at most six words. */
+function slugify(text: string): string {
+  return text
     .toLowerCase()
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .split('-')
+    .filter(Boolean)
     .slice(0, 6)
     .join('-')
-  return `feat/${slug || 'session'}`
+}
+
+/**
+ * The branch name to suggest until Haiku's arrives, or when it can't be had. In order: a branch the plan sets for itself (`Branch: feat/x`), the
+ * plan file's name without its date (`2026-12-09-builder-branch-gate.md` → `builder-branch-gate`),
+ * the plan's heading up to a colon, then the session title. Branch names merely mentioned in the
+ * plan (examples, test steps) are not used.
+ */
+function suggestBranch(
+  title: string,
+  planPath: string | undefined,
+  plan: string | undefined
+): string {
+  const named = plan?.match(
+    new RegExp(`\\bbranch(?: name)?\\s*[:=]\\s*\`?((?:${PREFIXES})/[\\w.-]*\\w)`, 'i')
+  )
+  if (named) return named[1]
+  const heading = plan?.match(/^#\s+(.+)$/m)?.[1].split(/:|\s[—–-]\s/)[0]
+  const file = planPath
+    ?.split('/')
+    .pop()
+    ?.replace(/\.md$/i, '')
+    .replace(/^\d{4}-\d{2}-\d{2}-?/, '')
+  const slug = slugify(file ?? '') || slugify(heading ?? '') || slugify(title)
+  const prefix = /^(fix|bug|hotfix)\b/i.test(heading ?? title) ? 'fix' : 'feat'
+  return `${prefix}/${slug || 'session'}`
 }
 
 /**
@@ -34,11 +60,28 @@ export function MoveToBranch({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState<string | null>(null)
+  // Haiku's name: undefined until asked, 'naming' while it thinks, null when it had none.
+  const [aiName, setAiName] = useState<string | null | 'naming' | undefined>(undefined)
   const [moving, setMoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const { plan } = usePlan(session.id, session.planPath)
   const boxRef = useRef<HTMLDivElement>(null)
-  const branch = name ?? suggestBranch(session.title, plan?.content)
+  const branch =
+    name ??
+    (aiName && aiName !== 'naming' ? aiName : null) ??
+    suggestBranch(session.title, session.planPath ?? undefined, plan?.content)
+
+  // Haiku names the branch the first time the box opens; your own typing always wins.
+  const toggleOpen = (): void => {
+    setOpen((v) => !v)
+    if (aiName !== undefined) return
+    setAiName('naming')
+    window.api
+      .suggestBranchName(session.id)
+      .then(setAiName)
+      .catch(() => setAiName(null))
+  }
+  const naming = aiName === 'naming' && name === null
 
   // Close on a click outside or Escape, unless a move is running.
   useEffect(() => {
@@ -75,7 +118,7 @@ export function MoveToBranch({
 
   return (
     <div ref={boxRef} className="relative">
-      <Button variant="outline" size="sm" onClick={() => setOpen((v) => !v)}>
+      <Button variant="outline" size="sm" onClick={toggleOpen}>
         <GitBranchPlus /> Move to branch
       </Button>
       {open && (
@@ -104,6 +147,11 @@ export function MoveToBranch({
             aria-label="Branch name"
             className="h-9 rounded-md border bg-background px-3 font-mono text-sm outline-none focus-visible:border-ring"
           />
+          {naming && (
+            <p className="-mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="size-3 animate-spin" /> Haiku is naming the branch…
+            </p>
+          )}
           {error && <p className="text-xs text-destructive">{error}</p>}
           <div className="flex justify-end gap-2">
             <Button

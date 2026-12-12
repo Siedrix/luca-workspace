@@ -193,6 +193,11 @@ export interface BranchStatus {
    * building, the repo checkout once moved. When false, `files` is empty because it's unknown.
    */
   checkedOut: boolean
+  /**
+   * Moved sessions: the branch the repo checkout is on, null for a detached HEAD. Null while
+   * building (the worktree is always on the session branch).
+   */
+  checkoutBranch: string | null
   /** The folder `files` comes from. */
   cwd: string | null
   /** Whether origin has this branch at all. */
@@ -426,6 +431,17 @@ export interface AppApi {
    * checkout must be clean; it ends up on the new branch.
    */
   moveToBranch: (input: MoveToBranchInput) => Promise<Session>
+  /**
+   * A branch name for moving the session, chosen by Haiku from its title and plan (e.g.
+   * `feat/builder-branch-gate`) and free in the repo. Null when Haiku couldn't name it.
+   */
+  suggestBranchName: (sessionId: string) => Promise<string | null>
+  /**
+   * Checks out a moved session's branch in its repo checkout, so its builder can run. Refused
+   * when the checkout is dirty, another moved session's builder runs in the repo, or the branch
+   * is gone.
+   */
+  checkoutSessionBranch: (sessionId: string) => Promise<Session>
   /**
    * The session branch's commits since main (each marked pushed or not), its uncommitted files
    * and how far it is from origin. `fetch` refreshes origin's refs first; without it this only
