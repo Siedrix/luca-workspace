@@ -111,11 +111,13 @@ export async function branchStatus(
 
   // Building: files live in the session worktree. Moved: in the repo checkout, if it's on the branch.
   let cwd: string | null = null
+  let checkoutBranch: string | null = null
   if (session.phase === 'building' && isSessionFolder(session.worktree)) {
     cwd = session.worktree
   } else if (session.phase === 'moved') {
     const current = await git(repo.path, 'branch', '--show-current').catch(() => '')
     if (current === branch) cwd = repo.path
+    checkoutBranch = current || null
   }
   const files = cwd
     ? parseStatus(await git(cwd, 'status', '--porcelain=v2', '-z', '--untracked-files=all'))
@@ -125,6 +127,7 @@ export async function branchStatus(
     branch,
     base,
     checkedOut: Boolean(cwd),
+    checkoutBranch,
     cwd,
     onOrigin,
     ahead,

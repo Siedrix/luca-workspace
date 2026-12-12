@@ -24,7 +24,7 @@ import { isDirectory, scanWorkspace } from './workspace'
 import { sessionKind } from '../shared/types'
 import { listDocs, openDoc, readDoc, unwatchDocs, watchDocs } from './docs'
 import { startBuild } from './build'
-import { moveToBranch } from './move'
+import { checkoutSessionBranch, moveToBranch } from './move'
 import { openPullRequest, pushToEnv } from './qa'
 import { cloneOrgRepo, missingOrgRepos } from './github'
 import { branchStatus } from './changes'
@@ -155,6 +155,9 @@ export function registerIpcHandlers(): void {
 
   ipcMain.handle('sessions:move-to-branch', async (_event, input) =>
     moveToBranch(await requireWorkspace(), input)
+  )
+  ipcMain.handle('sessions:checkout-branch', async (_event, sessionId) =>
+    checkoutSessionBranch(await requireWorkspace(), String(sessionId))
   )
 
   ipcMain.handle('sessions:branch-status', async (_event, sessionId, fetch) =>
