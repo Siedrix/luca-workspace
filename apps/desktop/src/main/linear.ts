@@ -433,8 +433,9 @@ const NOT_WORK_STATES = new Set(['not an issue'])
 /**
  * Issues assigned to `userId` that are in progress (state type `started`), plus those completed
  * (type `completed`, e.g. Done or Deployed) in the last `completedDays` days. Only issues in a
- * project of an Active initiative led by TEAM_INITIATIVES_LEAD; issues with no project are left
- * out. Newest update first.
+ * project of an Active initiative led by TEAM_INITIATIVES_LEAD, or in a KTLO project of that team
+ * even outside any initiative. Who leads the project doesn't matter: issues are picked by assignee.
+ * Issues with no project are left out. Newest update first.
  */
 export async function listAssigneeIssues(
   userId: string,
@@ -461,14 +462,32 @@ export async function listAssigneeIssues(
           orderBy: updatedAt
           filter: {
             assignee: { id: { eq: $id } }
-            project: {
-              initiatives: {
-                some: { status: { eq: "Active" }, leadTeam: { key: { eq: $leadTeam } } }
+            and: [
+              {
+                or: [
+                  { state: { type: { eq: "started" } } }
+                  { state: { type: { eq: "completed" } }, completedAt: { gte: $since } }
+                ]
               }
-            }
-            or: [
-              { state: { type: { eq: "started" } } }
-              { state: { type: { eq: "completed" } }, completedAt: { gte: $since } }
+              {
+                # Two project conditions at the issue level: an or inside one project filter
+                # matches projects that meet neither.
+                or: [
+                  {
+                    project: {
+                      initiatives: {
+                        some: { status: { eq: "Active" }, leadTeam: { key: { eq: $leadTeam } } }
+                      }
+                    }
+                  }
+                  {
+                    project: {
+                      name: { containsIgnoreCase: "KTLO" }
+                      accessibleTeams: { some: { key: { eq: $leadTeam } } }
+                    }
+                  }
+                ]
+              }
             ]
           }
         ) {
