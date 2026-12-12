@@ -3,6 +3,7 @@ import {
   CircleDot,
   ExternalLink,
   GitMerge,
+  Hexagon,
   Pencil,
   Plus,
   RefreshCw,
@@ -440,11 +441,11 @@ function MemberDetail({
               {activity.linear.issues.length === 0 && !activity.linear.error ? (
                 <Empty>Nothing in progress.</Empty>
               ) : (
-                <ul className="flex flex-col">
-                  {activity.linear.issues.map((issue) => (
-                    <IssueRow key={issue.id} issue={issue} />
+                <div className="flex flex-col gap-4">
+                  {byProject(activity.linear.issues).map((group) => (
+                    <ProjectGroup key={group.project?.id ?? 'none'} {...group} />
                   ))}
-                </ul>
+                </div>
               )}
             </>
           )}
@@ -514,6 +515,77 @@ function Empty({ children }: { children: React.ReactNode }): React.JSX.Element {
   )
 }
 
+type IssueProject = TeamLinearIssue['project']
+
+/** Issues grouped by project, largest group first; issues with no project go last. */
+function byProject(
+  issues: TeamLinearIssue[]
+): { project: IssueProject; issues: TeamLinearIssue[] }[] {
+  const groups = new Map<string, { project: IssueProject; issues: TeamLinearIssue[] }>()
+  for (const issue of issues) {
+    const key = issue.project?.id ?? ''
+    const group = groups.get(key) ?? { project: issue.project, issues: [] }
+    group.issues.push(issue)
+    groups.set(key, group)
+  }
+  return [...groups.values()].sort(
+    (a, b) =>
+      Number(!a.project) - Number(!b.project) ||
+      b.issues.length - a.issues.length ||
+      (a.project?.name ?? '').localeCompare(b.project?.name ?? '')
+  )
+}
+
+function ProjectGroup({
+  project,
+  issues
+}: {
+  project: IssueProject
+  issues: TeamLinearIssue[]
+}): React.JSX.Element {
+  const url = project?.url
+  const heading = (
+    <>
+      <Hexagon
+        className="size-4 shrink-0"
+        style={{ color: project?.color ?? undefined }}
+        aria-hidden
+      />
+      <span className="truncate">{project?.name ?? 'No project'}</span>
+      <span className="text-xs font-normal text-muted-foreground tabular-nums">
+        {issues.length}
+      </span>
+    </>
+  )
+  return (
+    <div className="flex flex-col">
+      {url ? (
+        <button
+          type="button"
+          onClick={() => window.api.openExternal(url)}
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium outline-none hover:bg-muted/40 focus-visible:bg-muted/60"
+        >
+          {heading}
+        </button>
+      ) : (
+        <div
+          className={cn(
+            'flex items-center gap-2 px-2 py-1.5 text-sm font-medium',
+            !project && 'text-muted-foreground'
+          )}
+        >
+          {heading}
+        </div>
+      )}
+      <ul className="flex flex-col pl-6">
+        {issues.map((issue) => (
+          <IssueRow key={issue.id} issue={issue} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 function IssueRow({ issue }: { issue: TeamLinearIssue }): React.JSX.Element {
   return (
     <li>
@@ -532,11 +604,6 @@ function IssueRow({ issue }: { issue: TeamLinearIssue }): React.JSX.Element {
           {issue.identifier}
         </span>
         <span className="min-w-0 flex-1 truncate">{issue.title}</span>
-        {issue.project && (
-          <span className="max-w-32 shrink-0 truncate text-xs text-muted-foreground">
-            {issue.project.name}
-          </span>
-        )}
         {issue.team && (
           <span className="flex shrink-0 items-center gap-1 text-xs" title={issue.team.name}>
             <TeamBadge team={issue.team} />

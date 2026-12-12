@@ -435,7 +435,7 @@ export async function listAssigneeInProgress(userId: string): Promise<TeamLinear
           id identifier title url priority updatedAt
           state { name color }
           team { ${TEAM} }
-          project { id name }
+          project { id name url icon color }
         }
       }
     }`,

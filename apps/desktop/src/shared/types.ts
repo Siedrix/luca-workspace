@@ -445,7 +445,14 @@ export interface TeamLinearIssue {
   updatedAt: string
   state: { name: string; color: string }
   team: LinearTeam | null
-  project: { id: string; name: string } | null
+  /** `url`, `icon` and `color` are missing in snapshots saved before projects were shown. */
+  project: {
+    id: string
+    name: string
+    url?: string
+    icon?: string | null
+    color?: string | null
+  } | null
 }
 
 /** A PR merged into `main` by a member. */
