@@ -94,7 +94,16 @@ const api: AppApi = {
     return () => ipcRenderer.removeListener('docs:changed', handler)
   },
   openDoc: (path) => ipcRenderer.invoke('docs:open', path),
-  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url)
+  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
+  listLinearUsers: () => ipcRenderer.invoke('linear:users'),
+  listOrgMembers: () => ipcRenderer.invoke('github:org-members'),
+  getGitHubUser: (login) => ipcRenderer.invoke('github:user', login),
+  listTeam: () => ipcRenderer.invoke('team:list'),
+  addTeamMember: (input) => ipcRenderer.invoke('team:add', input),
+  updateTeamMember: (id, input) => ipcRenderer.invoke('team:update', id, input),
+  removeTeamMember: (id) => ipcRenderer.invoke('team:remove', id),
+  readTeamActivity: (id) => ipcRenderer.invoke('team:activity', id),
+  refreshTeamActivity: (id) => ipcRenderer.invoke('team:refresh', id)
 }
 
 if (process.contextIsolated) {

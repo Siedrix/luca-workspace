@@ -395,6 +395,77 @@ export interface LinearInitiativesQuery {
   statuses?: LinearInitiativeStatus[] | null
 }
 
+/** A GitHub account, as picked for a team member. */
+export interface GitHubUser {
+  login: string
+  name: string | null
+  avatarUrl: string | null
+}
+
+/** The Linear account linked to a team member. */
+export interface TeamLinearUser {
+  id: string
+  name: string
+  displayName: string
+  email: string
+  avatarUrl: string | null
+}
+
+export interface TeamMember {
+  id: string
+  name: string
+  linear: TeamLinearUser | null
+  github: GitHubUser | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** `data/team.json` in the work folder. */
+export interface TeamRoster {
+  version: number
+  updatedAt: string
+  members: TeamMember[]
+}
+
+export interface TeamMemberInput {
+  name: string
+  linear: TeamLinearUser | null
+  github: GitHubUser | null
+}
+
+/** An in-progress Linear issue assigned to a member. */
+export interface TeamLinearIssue {
+  id: string
+  identifier: string
+  title: string
+  url: string
+  priority: number
+  updatedAt: string
+  state: { name: string; color: string }
+  team: LinearTeam | null
+  project: { id: string; name: string } | null
+}
+
+/** A PR merged into `main` by a member. */
+export interface TeamMergedPr {
+  number: number
+  title: string
+  url: string
+  /** `owner/name`. */
+  repository: string
+  /** The merge time (search results give `closedAt`, which is the merge time for merged PRs). */
+  mergedAt: string
+}
+
+/** `data/team/<memberId>.json`: the last fetched activity for one member. */
+export interface TeamMemberActivity {
+  version: number
+  memberId: string
+  refreshedAt: string
+  linear: { fetchedAt: string; error: string | null; issues: TeamLinearIssue[] }
+  github: { fetchedAt: string; error: string | null; since: string; merged: TeamMergedPr[] }
+}
+
 export interface AppApi {
   getSettings: () => Promise<AppSettings>
   /** Opens the native folder picker. Resolves to the chosen path, or null if cancelled. */
@@ -547,4 +618,20 @@ export interface AppApi {
   openDoc: (path: string) => Promise<void>
   /** Opens an https link in the default browser. */
   openExternal: (url: string) => Promise<void>
+  /** Active Linear users, sorted by name. */
+  listLinearUsers: () => Promise<TeamLinearUser[]>
+  /** Members of the GitHub org, sorted by login. Rejects when the token can't see them. */
+  listOrgMembers: () => Promise<GitHubUser[]>
+  /** Looks up one GitHub user by login; rejects when there is no such user. */
+  getGitHubUser: (login: string) => Promise<GitHubUser>
+  /** The team roster from `data/team.json` (empty when the file doesn't exist yet). */
+  listTeam: () => Promise<TeamRoster>
+  addTeamMember: (input: TeamMemberInput) => Promise<TeamMember>
+  updateTeamMember: (id: string, input: TeamMemberInput) => Promise<TeamMember>
+  /** Removes the member and their activity file. */
+  removeTeamMember: (id: string) => Promise<void>
+  /** The member's last saved activity, or null when there is none yet. */
+  readTeamActivity: (id: string) => Promise<TeamMemberActivity | null>
+  /** Fetches the member's Linear and GitHub activity, saves it and returns it. */
+  refreshTeamActivity: (id: string) => Promise<TeamMemberActivity>
 }

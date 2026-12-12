@@ -8,7 +8,9 @@ import type {
   LinearProjectDetail,
   LinearInitiativeStatus,
   LinearStatus,
-  LinearTeam
+  LinearTeam,
+  TeamLinearIssue,
+  TeamLinearUser
 } from '../shared/types'
 
 const ENDPOINT = 'https://api.linear.app/graphql'
@@ -394,4 +396,50 @@ export async function getLinearProject(id: unknown): Promise<LinearProjectDetail
         }
       : null
   }
+}
+
+/** Active users in the Linear workspace, for linking team members. */
+export async function listLinearUsers(): Promise<TeamLinearUser[]> {
+  const data = await gql<{ users: { nodes: TeamLinearUser[] } }>(
+    await requireKey(),
+    /* GraphQL */ `
+      query Users {
+        users(first: 250, filter: { active: { eq: true } }) {
+          nodes {
+            id
+            name
+            displayName
+            email
+            avatarUrl
+          }
+        }
+      }
+    `
+  )
+  return data.users.nodes.sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  )
+}
+
+/** Issues assigned to `userId` whose state is in progress (type `started`), newest update first. */
+export async function listAssigneeInProgress(userId: string): Promise<TeamLinearIssue[]> {
+  const data = await gql<{ issues: { nodes: TeamLinearIssue[] } }>(
+    await requireKey(),
+    `query AssigneeInProgress($id: ID!) {
+      issues(
+        first: 100
+        filter: { assignee: { id: { eq: $id } }, state: { type: { eq: "started" } } }
+        orderBy: updatedAt
+      ) {
+        nodes {
+          id identifier title url priority updatedAt
+          state { name color }
+          team { ${TEAM} }
+          project { id name }
+        }
+      }
+    }`,
+    { id: requireId(userId) }
+  )
+  return data.issues.nodes
 }

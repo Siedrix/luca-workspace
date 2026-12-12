@@ -4,6 +4,7 @@ import {
   NotebookText,
   Settings as SettingsIcon,
   Telescope,
+  Users,
   Workflow
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,14 +12,15 @@ import { cn } from '@/lib/utils'
 import { dragRegion, noDragRegion, trafficLightGutter } from '@/lib/window-chrome'
 
 /** `sessions` is the Coding section; the id is kept so saved selections still work. */
-export type Section = 'research' | 'sessions' | 'repos' | 'docs' | 'linear'
+export type Section = 'research' | 'sessions' | 'repos' | 'docs' | 'linear' | 'team'
 
 const SECTIONS: { id: Section; label: string; icon: typeof Workflow }[] = [
   { id: 'research', label: 'Research', icon: Telescope },
   { id: 'sessions', label: 'Coding', icon: Workflow },
   { id: 'repos', label: 'Repos', icon: FolderGit2 },
   { id: 'docs', label: 'Docs', icon: NotebookText },
-  { id: 'linear', label: 'Linear', icon: LayoutList }
+  { id: 'linear', label: 'Linear', icon: LayoutList },
+  { id: 'team', label: 'Team', icon: Users }
 ]
 
 interface TopBarProps {
