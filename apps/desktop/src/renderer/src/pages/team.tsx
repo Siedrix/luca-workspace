@@ -418,60 +418,62 @@ function MemberDetail({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
-        <div className="flex flex-col gap-6">
-          {(refreshError || removeError) && <Alert>{refreshError ?? removeError}</Alert>}
-
-          <Section
-            title="In progress"
-            source="Linear"
-            count={member.linear && activity ? activity.linear.issues.length : null}
-          >
-            {!member.linear ? (
-              <Empty>No Linear user linked. Edit the member to link one.</Empty>
-            ) : !activity ? (
-              <Empty>{refreshing ? 'Loading…' : 'Not loaded yet.'}</Empty>
-            ) : (
-              <>
-                {activity.linear.error && <Alert>{activity.linear.error}</Alert>}
-                {activity.linear.issues.length === 0 && !activity.linear.error ? (
-                  <Empty>Nothing in progress.</Empty>
-                ) : (
-                  <ul className="flex flex-col">
-                    {activity.linear.issues.map((issue) => (
-                      <IssueRow key={issue.id} issue={issue} />
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </Section>
-
-          <Section
-            title="Merged to main"
-            source="last 14 days"
-            count={member.github && activity ? activity.github.merged.length : null}
-          >
-            {!member.github ? (
-              <Empty>No GitHub user linked. Edit the member to link one.</Empty>
-            ) : !activity ? (
-              <Empty>{refreshing ? 'Loading…' : 'Not loaded yet.'}</Empty>
-            ) : (
-              <>
-                {activity.github.error && <Alert>{activity.github.error}</Alert>}
-                {activity.github.merged.length === 0 && !activity.github.error ? (
-                  <Empty>No PRs merged into main in the last 14 days.</Empty>
-                ) : (
-                  <ul className="flex flex-col">
-                    {activity.github.merged.map((pr) => (
-                      <PrRow key={pr.url} pr={pr} />
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-          </Section>
+      {(refreshError || removeError) && (
+        <div className="px-6 pt-4">
+          <Alert>{refreshError ?? removeError}</Alert>
         </div>
+      )}
+      {/* Two columns, each scrolling on its own: Linear on the left, GitHub on the right. */}
+      <div className="grid min-h-0 flex-1 grid-cols-2 divide-x">
+        <Section
+          title="In progress"
+          source="Linear"
+          count={member.linear && activity ? activity.linear.issues.length : null}
+        >
+          {!member.linear ? (
+            <Empty>No Linear user linked. Edit the member to link one.</Empty>
+          ) : !activity ? (
+            <Empty>{refreshing ? 'Loading…' : 'Not loaded yet.'}</Empty>
+          ) : (
+            <>
+              {activity.linear.error && <Alert>{activity.linear.error}</Alert>}
+              {activity.linear.issues.length === 0 && !activity.linear.error ? (
+                <Empty>Nothing in progress.</Empty>
+              ) : (
+                <ul className="flex flex-col">
+                  {activity.linear.issues.map((issue) => (
+                    <IssueRow key={issue.id} issue={issue} />
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </Section>
+
+        <Section
+          title="Merged to main"
+          source="last 14 days"
+          count={member.github && activity ? activity.github.merged.length : null}
+        >
+          {!member.github ? (
+            <Empty>No GitHub user linked. Edit the member to link one.</Empty>
+          ) : !activity ? (
+            <Empty>{refreshing ? 'Loading…' : 'Not loaded yet.'}</Empty>
+          ) : (
+            <>
+              {activity.github.error && <Alert>{activity.github.error}</Alert>}
+              {activity.github.merged.length === 0 && !activity.github.error ? (
+                <Empty>No PRs merged into main in the last 14 days.</Empty>
+              ) : (
+                <ul className="flex flex-col">
+                  {activity.github.merged.map((pr) => (
+                    <PrRow key={pr.url} pr={pr} />
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </Section>
       </div>
     </div>
   )
@@ -489,7 +491,7 @@ function Section({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <section className="flex flex-col gap-2">
+    <section className="flex min-h-0 min-w-0 flex-col gap-2 overflow-auto px-6 py-4">
       <h3 className="flex items-baseline gap-2 text-sm font-medium">
         {title}
         <span className="text-xs font-normal text-muted-foreground">{source}</span>
@@ -531,7 +533,7 @@ function IssueRow({ issue }: { issue: TeamLinearIssue }): React.JSX.Element {
         </span>
         <span className="min-w-0 flex-1 truncate">{issue.title}</span>
         {issue.project && (
-          <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground">
+          <span className="max-w-32 shrink-0 truncate text-xs text-muted-foreground">
             {issue.project.name}
           </span>
         )}
@@ -559,7 +561,7 @@ function PrRow({ pr }: { pr: TeamMergedPr }): React.JSX.Element {
         className="flex w-full items-center gap-3 rounded-md border-t px-2 py-2 text-left text-sm outline-none first:border-t-0 hover:bg-muted/40 focus-visible:bg-muted/60"
       >
         <GitMerge className="size-4 shrink-0 text-violet-400" aria-hidden />
-        <span className="w-40 shrink-0 truncate font-mono text-xs text-muted-foreground">
+        <span className="w-44 shrink-0 truncate font-mono text-xs text-muted-foreground">
           {repo}#{pr.number}
         </span>
         <span className="min-w-0 flex-1 truncate">{pr.title}</span>
