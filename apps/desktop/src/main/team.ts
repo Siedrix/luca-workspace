@@ -113,11 +113,33 @@ function cleanGitHub(value: unknown): GitHubUser | null {
   return { login: v.login, name: str(v.name) || null, avatarUrl: str(v.avatarUrl) || null }
 }
 
+/** Spanish name particles kept lowercase inside a name: "María de la Cruz". */
+const PARTICLES = new Set(['de', 'del', 'la', 'las', 'los', 'y'])
+
+/**
+ * Capitalizes each word of a name and lowercases the rest, so "JOSE ARTURO AGUILERA ROMERO"
+ * becomes "Jose Arturo Aguilera Romero". Parts after a hyphen or apostrophe are capitalized too.
+ */
+export function capitalizeName(value: string): string {
+  return value
+    .trim()
+    .split(/\s+/)
+    .map((word, i) => {
+      const lower = word.toLocaleLowerCase('es')
+      if (i > 0 && PARTICLES.has(lower)) return lower
+      return lower.replace(
+        /(^|[-'’])(\p{L})/gu,
+        (_, sep: string, ch: string) => sep + ch.toLocaleUpperCase('es')
+      )
+    })
+    .join(' ')
+}
+
 function cleanInput(input: unknown): TeamMemberInput {
   const v = (input ?? {}) as Record<string, unknown>
-  const name = str(v.name).trim()
+  const name = capitalizeName(str(v.name))
   if (!name) throw new Error('Give the member a full name.')
-  const nickname = str(v.nickname).trim() || null
+  const nickname = capitalizeName(str(v.nickname)) || null
   const role = str(v.role).trim() || null
   return { name, nickname, role, linear: cleanLinear(v.linear), github: cleanGitHub(v.github) }
 }
