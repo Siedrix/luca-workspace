@@ -421,12 +421,20 @@ export async function listLinearUsers(): Promise<TeamLinearUser[]> {
   )
 }
 
+/**
+ * A member's issues only count inside projects of the Active initiatives led by this team (the
+ * Linear section's default view), so side projects and other teams' work stay out.
+ */
+const TEAM_INITIATIVES_LEAD = 'LUC2'
+
 /** Completed states that aren't finished work, left out of a member's done issues. */
 const NOT_WORK_STATES = new Set(['not an issue'])
 
 /**
  * Issues assigned to `userId` that are in progress (state type `started`), plus those completed
- * (type `completed`, e.g. Done or Deployed) in the last `completedDays` days. Newest update first.
+ * (type `completed`, e.g. Done or Deployed) in the last `completedDays` days. Only issues in a
+ * project of an Active initiative led by TEAM_INITIATIVES_LEAD; issues with no project are left
+ * out. Newest update first.
  */
 export async function listAssigneeIssues(
   userId: string,
@@ -441,13 +449,23 @@ export async function listAssigneeIssues(
       issues: { pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: TeamLinearIssue[] }
     } = await gql(
       key,
-      `query AssigneeIssues($id: ID!, $since: DateTimeOrDuration!, $after: String) {
+      `query AssigneeIssues(
+        $id: ID!
+        $since: DateTimeOrDuration!
+        $leadTeam: String!
+        $after: String
+      ) {
         issues(
           first: 100
           after: $after
           orderBy: updatedAt
           filter: {
             assignee: { id: { eq: $id } }
+            project: {
+              initiatives: {
+                some: { status: { eq: "Active" }, leadTeam: { key: { eq: $leadTeam } } }
+              }
+            }
             or: [
               { state: { type: { eq: "started" } } }
               { state: { type: { eq: "completed" } }, completedAt: { gte: $since } }
@@ -463,7 +481,12 @@ export async function listAssigneeIssues(
           }
         }
       }`,
-      { id: requireId(userId), since: `-P${completedDays}D`, after }
+      {
+        id: requireId(userId),
+        since: `-P${completedDays}D`,
+        leadTeam: TEAM_INITIATIVES_LEAD,
+        after
+      }
     )
     nodes.push(...data.issues.nodes)
     if (!data.issues.pageInfo.hasNextPage) break

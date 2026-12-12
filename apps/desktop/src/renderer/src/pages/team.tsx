@@ -432,7 +432,7 @@ function MemberDetail({
       <div className="grid min-h-0 flex-1 grid-cols-2 divide-x">
         <Section
           title="Issues"
-          source="in progress, and done in the last 14 days"
+          source="Luca Tech initiatives · in progress, and done in the last 14 days"
           count={member.linear && activity ? issueCounts(activity.linear.issues) : null}
         >
           {!member.linear ? (
@@ -443,7 +443,9 @@ function MemberDetail({
             <>
               {activity.linear.error && <Alert>{activity.linear.error}</Alert>}
               {activity.linear.issues.length === 0 && !activity.linear.error ? (
-                <Empty>Nothing in progress or done in the last 14 days.</Empty>
+                <Empty>
+                  Nothing in progress or done in the last 14 days in Luca Tech initiatives.
+                </Empty>
               ) : (
                 <div className="flex flex-col gap-4">
                   {byProject(activity.linear.issues).map((group) => (
