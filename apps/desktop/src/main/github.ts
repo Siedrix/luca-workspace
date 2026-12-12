@@ -108,6 +108,9 @@ export async function cloneOrgRepo(root: string, name: string): Promise<GitRepo>
   }
 }
 
+/** GitHub search returns at most this many results. */
+const SEARCH_MAX = 1000
+
 /** The org's members, cached for the session; they change rarely. */
 let lastMembers: GitHubUser[] | null = null
 
@@ -169,24 +172,41 @@ export async function getGitHubUser(login: unknown): Promise<GitHubUser> {
 export async function listMergedToMain(login: string, since: string): Promise<TeamMergedPr[]> {
   if (!isGitHubLogin(login)) throw new Error('That is not a valid GitHub login.')
   if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('Bad date.')
-  const out = await gh(
-    process.cwd(),
-    'search',
-    'prs',
-    '--owner',
-    GITHUB_ORG,
-    '--author',
-    login,
-    '--merged',
-    '--base',
-    'main',
-    '--merged-at',
-    `>=${since}`,
-    '--limit',
-    '200',
-    '--json',
-    'number,title,url,repository,closedAt'
-  )
+  const search = (...filters: string[]): Promise<string> =>
+    gh(
+      process.cwd(),
+      'search',
+      'prs',
+      '--owner',
+      GITHUB_ORG,
+      ...filters,
+      '--merged',
+      '--base',
+      'main',
+      '--merged-at',
+      `>=${since}`,
+      '--json',
+      'number,title,url,repository,closedAt,author'
+    )
+  let out: string
+  try {
+    out = await search('--author', login, '--limit', '200')
+  } catch (err) {
+    // GitHub search refuses `author:` for some accounts it hides from search ("The listed users
+    // cannot be searched…"), even though their PRs still show up in other searches. Fall back to
+    // every PR merged into main across the org and keep this user's.
+    if (!/cannot be searched/i.test((err as Error).message)) throw err
+    out = await search('--limit', String(SEARCH_MAX))
+    const all = JSON.parse(out || '[]') as Array<{ author?: { login?: string } }>
+    if (all.length >= SEARCH_MAX) {
+      throw new Error(
+        `GitHub won't search by @${login}, and the org has too many merged PRs to look through.`,
+        { cause: err }
+      )
+    }
+    const wanted = login.toLowerCase()
+    out = JSON.stringify(all.filter((pr) => pr.author?.login?.toLowerCase() === wanted))
+  }
   const raw = JSON.parse(out || '[]') as Array<{
     number: number
     title: string
