@@ -532,8 +532,8 @@ type RawIssueProject = NonNullable<TeamLinearIssue['project']> & {
 }
 
 /**
- * Projects `userId` leads or is a member of that are In Progress or To do (status type `started`
- * or `planned`), so they show even with no issues assigned. Same scope as the issues: in an
+ * Projects `userId` leads or is a member of that aren't finished (any status but completed or
+ * canceled: backlog, planned, started, paused), so they show even with no issues assigned. Same scope as the issues: in an
  * Active initiative led by TEAM_INITIATIVES_LEAD, or a KTLO project of that team.
  */
 export async function listMemberProjects(userId: string): Promise<TeamMemberProject[]> {
@@ -552,7 +552,7 @@ export async function listMemberProjects(userId: string): Promise<TeamMemberProj
         first: 100
         filter: {
           or: [{ lead: { id: { eq: $id } } }, { members: { some: { id: { eq: $id } } } }]
-          status: { type: { in: ["started", "planned"] } }
+          status: { type: { nin: ["completed", "canceled"] } }
         }
       ) {
         nodes {

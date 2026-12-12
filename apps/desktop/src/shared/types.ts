@@ -493,9 +493,10 @@ export interface TeamMergedPr {
 /** `data/team/<memberId>.json`: the last fetched activity for one member. */
 /**
  * Bump when a refresh starts saving new fields, so older snapshots are refreshed on select even
- * when they're recent. 2: project status, progress and initiative. 3: the member's projects.
+ * when they're recent. 2: project status, progress and initiative. 3: the member's projects. 4: also
+ * backlog and paused projects.
  */
-export const TEAM_ACTIVITY_FIELDS = 3
+export const TEAM_ACTIVITY_FIELDS = 4
 
 export interface TeamMemberActivity {
   version: number
