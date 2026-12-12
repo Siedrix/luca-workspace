@@ -4,7 +4,7 @@ import { join } from 'path'
 import { promisify } from 'util'
 import { pathEnv } from './planner'
 import { currentBranch } from './workspace'
-import type { GitRepo, RemoteRepo } from '../shared/types'
+import type { GitHubUser, GitRepo, RemoteRepo, TeamMergedPr } from '../shared/types'
 
 const run = promisify(execFile)
 
@@ -106,4 +106,134 @@ export async function cloneOrgRepo(root: string, name: string): Promise<GitRepo>
   } finally {
     cloning.delete(repo.name)
   }
+}
+
+/** GitHub search returns at most this many results. */
+const SEARCH_MAX = 1000
+
+/** The org's members, cached for the session; they change rarely. */
+let lastMembers: GitHubUser[] | null = null
+
+/** Members of the org, sorted by login. Rejects with a clear message when the token can't see them. */
+export async function listOrgMembers(): Promise<GitHubUser[]> {
+  if (lastMembers) return lastMembers
+  let out: string
+  try {
+    // --paginate prints one JSON array per page; --jq flattens them to one object per line.
+    out = await gh(
+      process.cwd(),
+      'api',
+      `orgs/${GITHUB_ORG}/members`,
+      '--paginate',
+      '--jq',
+      '.[] | {login, avatar_url}'
+    )
+  } catch (err) {
+    throw new Error(
+      `Couldn't list the ${GITHUB_ORG} members on GitHub (${(err as Error).message}). Type a login instead.`,
+      { cause: err }
+    )
+  }
+  const members = out
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { login: string; avatar_url: string | null })
+    .map((m) => ({ login: m.login, name: null, avatarUrl: m.avatar_url || null }))
+    .sort((a, b) => a.login.localeCompare(b.login, undefined, { sensitivity: 'base' }))
+  lastMembers = members
+  return members
+}
+
+/** GitHub logins: letters, digits and single hyphens, up to 39 characters. */
+const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/
+
+export function isGitHubLogin(login: unknown): login is string {
+  return typeof login === 'string' && LOGIN.test(login)
+}
+
+/** Looks up one user by login, for a login typed by hand. */
+export async function getGitHubUser(login: unknown): Promise<GitHubUser> {
+  const trimmed = typeof login === 'string' ? login.trim().replace(/^@/, '') : ''
+  if (!isGitHubLogin(trimmed)) throw new Error('That is not a valid GitHub login.')
+  let out: string
+  try {
+    out = await gh(process.cwd(), 'api', `users/${trimmed}`)
+  } catch (err) {
+    throw new Error(`GitHub has no user called ${trimmed}.`, { cause: err })
+  }
+  const user = JSON.parse(out) as { login: string; name: string | null; avatar_url: string | null }
+  return { login: user.login, name: user.name || null, avatarUrl: user.avatar_url || null }
+}
+
+/**
+ * PRs by `login` merged into `main` since `since` (YYYY-MM-DD), newest first, counting only org
+ * repos named in `repos` (lowercased): the repos cloned in the work folder, which are the ones
+ * that matter. PRs in org repos with no local folder are left out.
+ * This counts PRs merged into `main` only: direct pushes to `main` aren't counted.
+ */
+export async function listMergedToMain(
+  login: string,
+  since: string,
+  repos: ReadonlySet<string>
+): Promise<TeamMergedPr[]> {
+  if (!isGitHubLogin(login)) throw new Error('That is not a valid GitHub login.')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('Bad date.')
+  const search = (...filters: string[]): Promise<string> =>
+    gh(
+      process.cwd(),
+      'search',
+      'prs',
+      '--owner',
+      GITHUB_ORG,
+      ...filters,
+      '--merged',
+      '--base',
+      'main',
+      '--merged-at',
+      `>=${since}`,
+      '--json',
+      'number,title,url,repository,closedAt,author'
+    )
+  let out: string
+  try {
+    out = await search('--author', login, '--limit', '200')
+  } catch (err) {
+    // GitHub search refuses `author:` for some accounts it hides from search ("The listed users
+    // cannot be searched…"), even though their PRs still show up in other searches. Fall back to
+    // every PR merged into main across the org and keep this user's.
+    if (!/cannot be searched/i.test((err as Error).message)) throw err
+    out = await search('--limit', String(SEARCH_MAX))
+    const all = JSON.parse(out || '[]') as Array<{ author?: { login?: string } }>
+    if (all.length >= SEARCH_MAX) {
+      throw new Error(
+        `GitHub won't search by @${login}, and the org has too many merged PRs to look through.`,
+        { cause: err }
+      )
+    }
+    const wanted = login.toLowerCase()
+    out = JSON.stringify(all.filter((pr) => pr.author?.login?.toLowerCase() === wanted))
+  }
+  const raw = JSON.parse(out || '[]') as Array<{
+    number: number
+    title: string
+    url: string
+    repository: { nameWithOwner?: string; name?: string }
+    closedAt: string
+  }>
+  return (
+    raw
+      .filter((pr) => {
+        const name = pr.repository.name ?? pr.repository.nameWithOwner?.split('/').pop() ?? ''
+        return repos.has(name.toLowerCase())
+      })
+      // Search results have no mergedAt; for a merged PR, closedAt is when it was merged.
+      .map((pr) => ({
+        number: pr.number,
+        title: pr.title,
+        url: pr.url,
+        repository: pr.repository.nameWithOwner ?? `${GITHUB_ORG}/${pr.repository.name ?? ''}`,
+        mergedAt: pr.closedAt
+      }))
+      .sort((a, b) => b.mergedAt.localeCompare(a.mergedAt))
+  )
 }

@@ -1,5 +1,6 @@
-import { readFile, rename, writeFile } from 'fs/promises'
+import { readFile, writeFile } from 'fs/promises'
 import { join } from 'path'
+import { queueFileTask, writeJsonAtomic } from './json-file'
 import { DB_FILENAME, DB_VERSION, type WorkspaceDb } from '../shared/types'
 
 export class WorkspaceDbError extends Error {}
@@ -36,13 +37,6 @@ function parse(raw: string, file: string): WorkspaceDb {
   return data as WorkspaceDb
 }
 
-async function writeAtomic(file: string, db: WorkspaceDb): Promise<void> {
-  // Write to a temp file then rename, so a crash never leaves a half-written database.
-  const tmp = `${file}.${process.pid}.tmp`
-  await writeFile(tmp, JSON.stringify(db, null, 2) + '\n', 'utf8')
-  await rename(tmp, file)
-}
-
 /**
  * Creates `.workspace.json` in `root` if it doesn't exist, and returns its contents.
  * An existing file is never overwritten; if it's unreadable, this throws instead.
@@ -71,9 +65,6 @@ export async function readWorkspaceDb(root: string): Promise<WorkspaceDb> {
   return ensureWorkspaceDb(root)
 }
 
-// One write queue per database file so concurrent updates can't overwrite each other.
-const queues = new Map<string, Promise<unknown>>()
-
 /**
  * Read-modify-write. `fn` receives a copy of the current data and returns the next data;
  * `updatedAt` is set automatically.
@@ -83,17 +74,12 @@ export function updateWorkspaceDb(
   fn: (db: WorkspaceDb) => WorkspaceDb
 ): Promise<WorkspaceDb> {
   const file = dbPath(root)
-  const run = async (): Promise<WorkspaceDb> => {
+  // One write queue per database file so concurrent updates can't overwrite each other.
+  return queueFileTask(file, async () => {
     const current = await ensureWorkspaceDb(root)
     const next = { ...fn(structuredClone(current)), version: DB_VERSION }
     next.updatedAt = new Date().toISOString()
-    await writeAtomic(file, next)
+    await writeJsonAtomic(file, next)
     return next
-  }
-  const result = (queues.get(file) ?? Promise.resolve()).then(run, run)
-  queues.set(
-    file,
-    result.catch(() => undefined)
-  )
-  return result
+  })
 }

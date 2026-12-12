@@ -395,6 +395,130 @@ export interface LinearInitiativesQuery {
   statuses?: LinearInitiativeStatus[] | null
 }
 
+/** A GitHub account, as picked for a team member. */
+export interface GitHubUser {
+  login: string
+  name: string | null
+  avatarUrl: string | null
+}
+
+/** The Linear account linked to a team member. */
+export interface TeamLinearUser {
+  id: string
+  name: string
+  displayName: string
+  email: string
+  avatarUrl: string | null
+}
+
+export interface TeamMember {
+  id: string
+  /** Full name. */
+  name: string
+  /** What the app shows; falls back to the full name. Missing in members saved before nicknames. */
+  nickname?: string | null
+  /** What they do on the team, e.g. "Backend". Missing in members saved before roles existed. */
+  role?: string | null
+  linear: TeamLinearUser | null
+  github: GitHubUser | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** `data/team.json` in the work folder. */
+export interface TeamRoster {
+  version: number
+  updatedAt: string
+  members: TeamMember[]
+}
+
+export interface TeamMemberInput {
+  name: string
+  nickname: string | null
+  role: string | null
+  linear: TeamLinearUser | null
+  github: GitHubUser | null
+}
+
+/** An in-progress Linear issue assigned to a member. */
+export interface TeamLinearIssue {
+  id: string
+  identifier: string
+  title: string
+  url: string
+  priority: number
+  updatedAt: string
+  /** When it was completed; null while in progress. Missing in older snapshots. */
+  completedAt?: string | null
+  /** `type` is `started` or `completed`; missing in older snapshots, which only held `started`. */
+  state: { name: string; color: string; type?: string }
+  team: LinearTeam | null
+  /** `url`, `icon` and `color` are missing in snapshots saved before projects were shown. */
+  project: {
+    id: string
+    name: string
+    url?: string
+    icon?: string | null
+    color?: string | null
+    /** Linear's project status and progress (0 to 1). Missing in older snapshots. */
+    status?: { name: string; type: string; color: string } | null
+    progress?: number
+    /**
+     * The Active initiative (JTBD) led by the team that holds this project; null for a KTLO
+     * project outside any. Missing in snapshots saved before issues were grouped by initiative.
+     */
+    initiative?: TeamIssueInitiative | null
+  } | null
+}
+
+/** A project the member leads or is a member of. */
+export type TeamMemberProject = NonNullable<TeamLinearIssue['project']> & {
+  role: 'lead' | 'member'
+}
+
+export interface TeamIssueInitiative {
+  id: string
+  name: string
+  url: string
+  icon: string | null
+  color: string | null
+}
+
+/** A PR merged into `main` by a member. */
+export interface TeamMergedPr {
+  number: number
+  title: string
+  url: string
+  /** `owner/name`. */
+  repository: string
+  /** The merge time (search results give `closedAt`, which is the merge time for merged PRs). */
+  mergedAt: string
+}
+
+/** `data/team/<memberId>.json`: the last fetched activity for one member. */
+/**
+ * Bump when a refresh starts saving new fields, so older snapshots are refreshed on select even
+ * when they're recent. 2: project status, progress and initiative. 3: the member's projects. 4: also
+ * backlog and paused projects.
+ */
+export const TEAM_ACTIVITY_FIELDS = 4
+
+export interface TeamMemberActivity {
+  version: number
+  /** Which fields the snapshot was saved with (TEAM_ACTIVITY_FIELDS); missing means 1. */
+  fields?: number
+  memberId: string
+  refreshedAt: string
+  linear: {
+    fetchedAt: string
+    error: string | null
+    issues: TeamLinearIssue[]
+    /** Projects they lead or are a member of, shown even with no issues. Missing before fields 3. */
+    projects?: TeamMemberProject[]
+  }
+  github: { fetchedAt: string; error: string | null; since: string; merged: TeamMergedPr[] }
+}
+
 export interface AppApi {
   getSettings: () => Promise<AppSettings>
   /** Opens the native folder picker. Resolves to the chosen path, or null if cancelled. */
@@ -547,4 +671,20 @@ export interface AppApi {
   openDoc: (path: string) => Promise<void>
   /** Opens an https link in the default browser. */
   openExternal: (url: string) => Promise<void>
+  /** Active Linear users, sorted by name. */
+  listLinearUsers: () => Promise<TeamLinearUser[]>
+  /** Members of the GitHub org, sorted by login. Rejects when the token can't see them. */
+  listOrgMembers: () => Promise<GitHubUser[]>
+  /** Looks up one GitHub user by login; rejects when there is no such user. */
+  getGitHubUser: (login: string) => Promise<GitHubUser>
+  /** The team roster from `data/team.json` (empty when the file doesn't exist yet). */
+  listTeam: () => Promise<TeamRoster>
+  addTeamMember: (input: TeamMemberInput) => Promise<TeamMember>
+  updateTeamMember: (id: string, input: TeamMemberInput) => Promise<TeamMember>
+  /** Removes the member and their activity file. */
+  removeTeamMember: (id: string) => Promise<void>
+  /** The member's last saved activity, or null when there is none yet. */
+  readTeamActivity: (id: string) => Promise<TeamMemberActivity | null>
+  /** Fetches the member's Linear and GitHub activity, saves it and returns it. */
+  refreshTeamActivity: (id: string) => Promise<TeamMemberActivity>
 }

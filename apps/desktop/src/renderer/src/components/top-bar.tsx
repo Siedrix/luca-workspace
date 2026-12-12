@@ -1,9 +1,11 @@
+import { Fragment } from 'react'
 import {
   FolderGit2,
   LayoutList,
   NotebookText,
   Settings as SettingsIcon,
   Telescope,
+  Users,
   Workflow
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,14 +13,20 @@ import { cn } from '@/lib/utils'
 import { dragRegion, noDragRegion, trafficLightGutter } from '@/lib/window-chrome'
 
 /** `sessions` is the Coding section; the id is kept so saved selections still work. */
-export type Section = 'research' | 'sessions' | 'repos' | 'docs' | 'linear'
+export type Section = 'research' | 'sessions' | 'repos' | 'docs' | 'linear' | 'team'
 
-const SECTIONS: { id: Section; label: string; icon: typeof Workflow }[] = [
-  { id: 'research', label: 'Research', icon: Telescope },
-  { id: 'sessions', label: 'Coding', icon: Workflow },
-  { id: 'repos', label: 'Repos', icon: FolderGit2 },
-  { id: 'docs', label: 'Docs', icon: NotebookText },
-  { id: 'linear', label: 'Linear', icon: LayoutList }
+/** Sections in groups; a divider separates each group from the next. */
+const SECTION_GROUPS: { id: Section; label: string; icon: typeof Workflow }[][] = [
+  [{ id: 'team', label: 'Team', icon: Users }],
+  [
+    { id: 'research', label: 'Research', icon: Telescope },
+    { id: 'sessions', label: 'Coding', icon: Workflow },
+    { id: 'repos', label: 'Repos', icon: FolderGit2 }
+  ],
+  [
+    { id: 'docs', label: 'Docs', icon: NotebookText },
+    { id: 'linear', label: 'Linear', icon: LayoutList }
+  ]
 ]
 
 interface TopBarProps {
@@ -53,35 +61,40 @@ export function TopBar({
       </p>
 
       <nav aria-label="Sections" className={cn('flex items-center gap-1', noDragRegion)}>
-        {SECTIONS.map(({ id, label, icon: Icon }) => {
-          const active = id === section
-          const count = counts[id] ?? 0
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSectionChange(id)}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
-                active
-                  ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-              )}
-            >
-              <Icon className="size-4" />
-              {label}
-              {count > 0 && (
-                <span
-                  className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-black tabular-nums"
-                  aria-label={`${count} need${count === 1 ? 's' : ''} a look`}
+        {SECTION_GROUPS.map((group, i) => (
+          <Fragment key={group[0].id}>
+            {i > 0 && <span aria-hidden className="mx-1 h-5 w-px bg-border" />}
+            {group.map(({ id, label, icon: Icon }) => {
+              const active = id === section
+              const count = counts[id] ?? 0
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSectionChange(id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={cn(
+                    'flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50',
+                    active
+                      ? 'bg-muted text-foreground'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  )}
                 >
-                  {count}
-                </span>
-              )}
-            </button>
-          )
-        })}
+                  <Icon className="size-4" />
+                  {label}
+                  {count > 0 && (
+                    <span
+                      className="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] leading-none font-semibold text-black tabular-nums"
+                      aria-label={`${count} need${count === 1 ? 's' : ''} a look`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </Fragment>
+        ))}
       </nav>
 
       <Button

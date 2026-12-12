@@ -8,7 +8,11 @@ import type {
   LinearProjectDetail,
   LinearInitiativeStatus,
   LinearStatus,
-  LinearTeam
+  LinearTeam,
+  TeamIssueInitiative,
+  TeamLinearIssue,
+  TeamLinearUser,
+  TeamMemberProject
 } from '../shared/types'
 
 const ENDPOINT = 'https://api.linear.app/graphql'
@@ -392,6 +396,200 @@ export async function getLinearProject(id: unknown): Promise<LinearProjectDetail
           createdAt: p.lastUpdate.createdAt,
           author: p.lastUpdate.user?.name ?? null
         }
+      : null
+  }
+}
+
+/** Active users in the Linear workspace, for linking team members. */
+export async function listLinearUsers(): Promise<TeamLinearUser[]> {
+  const data = await gql<{ users: { nodes: TeamLinearUser[] } }>(
+    await requireKey(),
+    /* GraphQL */ `
+      query Users {
+        users(first: 250, filter: { active: { eq: true } }) {
+          nodes {
+            id
+            name
+            displayName
+            email
+            avatarUrl
+          }
+        }
+      }
+    `
+  )
+  return data.users.nodes.sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  )
+}
+
+/**
+ * A member's issues only count inside projects of the Active initiatives led by this team (the
+ * Linear section's default view), so side projects and other teams' work stay out.
+ */
+const TEAM_INITIATIVES_LEAD = 'LUC2'
+
+/** The project fields the Team view needs, with initiatives to pick its JTBD from. */
+const ISSUE_PROJECT = `
+  id name url icon color progress
+  status { name type color }
+  initiatives(first: 5) { nodes { id name url icon color status leadTeam { key } } }
+`
+
+/** Completed states that aren't finished work, left out of a member's done issues. */
+const NOT_WORK_STATES = new Set(['not an issue'])
+
+/**
+ * Issues assigned to `userId` that are in progress (state type `started`), plus those completed
+ * (type `completed`, e.g. Done or Deployed) in the last `completedDays` days. Only issues in a
+ * project of an Active initiative led by TEAM_INITIATIVES_LEAD, or in a KTLO project of that team
+ * even outside any initiative. Who leads the project doesn't matter: issues are picked by assignee.
+ * Issues with no project are left out. Newest update first.
+ */
+export async function listAssigneeIssues(
+  userId: string,
+  completedDays: number
+): Promise<TeamLinearIssue[]> {
+  const key = await requireKey()
+  const nodes: TeamLinearIssue[] = []
+  let after: string | null = null
+  // A few pages at most, so a very busy person can't hang the refresh.
+  for (let page = 0; page < 5; page++) {
+    const data: {
+      issues: { pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: TeamLinearIssue[] }
+    } = await gql(
+      key,
+      `query AssigneeIssues(
+        $id: ID!
+        $since: DateTimeOrDuration!
+        $leadTeam: String!
+        $after: String
+      ) {
+        issues(
+          first: 100
+          after: $after
+          orderBy: updatedAt
+          filter: {
+            assignee: { id: { eq: $id } }
+            and: [
+              {
+                or: [
+                  { state: { type: { eq: "started" } } }
+                  { state: { type: { eq: "completed" } }, completedAt: { gte: $since } }
+                ]
+              }
+              {
+                # Two project conditions at the issue level: an or inside one project filter
+                # matches projects that meet neither.
+                or: [
+                  {
+                    project: {
+                      initiatives: {
+                        some: { status: { eq: "Active" }, leadTeam: { key: { eq: $leadTeam } } }
+                      }
+                    }
+                  }
+                  {
+                    project: {
+                      name: { containsIgnoreCase: "KTLO" }
+                      accessibleTeams: { some: { key: { eq: $leadTeam } } }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id identifier title url priority updatedAt completedAt
+            state { name color type }
+            team { ${TEAM} }
+            project { ${ISSUE_PROJECT} }
+          }
+        }
+      }`,
+      {
+        id: requireId(userId),
+        since: `-P${completedDays}D`,
+        leadTeam: TEAM_INITIATIVES_LEAD,
+        after
+      }
+    )
+    nodes.push(...data.issues.nodes)
+    if (!data.issues.pageInfo.hasNextPage) break
+    after = data.issues.pageInfo.endCursor
+  }
+  return nodes
+    .filter((n) => !NOT_WORK_STATES.has(n.state.name.trim().toLowerCase()))
+    .map((n) => ({ ...n, project: n.project && withInitiative(n.project) }))
+}
+
+type RawIssueProject = NonNullable<TeamLinearIssue['project']> & {
+  initiatives?: {
+    nodes: (TeamIssueInitiative & { status: string; leadTeam: { key: string } | null })[]
+  }
+}
+
+/**
+ * Projects `userId` leads or is a member of that aren't finished (any status but completed or
+ * canceled: backlog, planned, started, paused), so they show even with no issues assigned. Same scope as the issues: in an
+ * Active initiative led by TEAM_INITIATIVES_LEAD, or a KTLO project of that team.
+ */
+export async function listMemberProjects(userId: string): Promise<TeamMemberProject[]> {
+  const id = requireId(userId)
+  const data = await gql<{
+    projects: {
+      nodes: (RawIssueProject & {
+        lead: { id: string } | null
+        teams: { nodes: { key: string }[] }
+      })[]
+    }
+  }>(
+    await requireKey(),
+    `query MemberProjects($id: ID!) {
+      projects(
+        first: 100
+        filter: {
+          or: [{ lead: { id: { eq: $id } } }, { members: { some: { id: { eq: $id } } } }]
+          status: { type: { nin: ["completed", "canceled"] } }
+        }
+      ) {
+        nodes {
+          ${ISSUE_PROJECT}
+          lead { id }
+          teams(first: 5) { nodes { key } }
+        }
+      }
+    }`,
+    { id }
+  )
+  const projects: TeamMemberProject[] = []
+  for (const { lead, teams, ...raw } of data.projects.nodes) {
+    const project = withInitiative(raw)
+    if (!project) continue
+    const ktlo =
+      /ktlo/i.test(project.name) && teams.nodes.some((t) => t.key === TEAM_INITIATIVES_LEAD)
+    if (!project.initiative && !ktlo) continue
+    projects.push({ ...project, role: lead?.id === id ? 'lead' : 'member' })
+  }
+  return projects
+}
+
+/**
+ * Picks the project's initiative to group it under: an Active one led by TEAM_INITIATIVES_LEAD,
+ * preferring a JTBD when a project sits in several.
+ */
+function withInitiative(raw: RawIssueProject): NonNullable<TeamLinearIssue['project']> {
+  const { initiatives, ...project } = raw
+  const candidates = (initiatives?.nodes ?? []).filter(
+    (i) => i.status === 'Active' && i.leadTeam?.key === TEAM_INITIATIVES_LEAD
+  )
+  const pick = candidates.find((i) => /^JTBD\b/i.test(i.name)) ?? candidates[0] ?? null
+  return {
+    ...project,
+    initiative: pick
+      ? { id: pick.id, name: pick.name, url: pick.url, icon: pick.icon, color: pick.color }
       : null
   }
 }
