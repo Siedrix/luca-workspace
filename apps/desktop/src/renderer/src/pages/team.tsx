@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  ChevronRight,
+  CircleCheck,
   CircleDot,
   ExternalLink,
   GitMerge,
@@ -287,7 +289,9 @@ function RosterRow({
           <span className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
             <span className="flex items-center gap-1" title="Issues in progress">
               <CircleDot className="size-3" aria-hidden />
-              {member.linear && activity ? activity.linear.issues.length : '—'}
+              {member.linear && activity
+                ? activity.linear.issues.filter((i) => !isDone(i)).length
+                : '—'}
             </span>
             <span className="flex items-center gap-1" title="Merged to main in the last 14 days">
               <GitMerge className="size-3" aria-hidden />
@@ -427,9 +431,9 @@ function MemberDetail({
       {/* Two columns, each scrolling on its own: Linear on the left, GitHub on the right. */}
       <div className="grid min-h-0 flex-1 grid-cols-2 divide-x">
         <Section
-          title="In progress"
-          source="Linear"
-          count={member.linear && activity ? activity.linear.issues.length : null}
+          title="Issues"
+          source="in progress, and done in the last 14 days"
+          count={member.linear && activity ? issueCounts(activity.linear.issues) : null}
         >
           {!member.linear ? (
             <Empty>No Linear user linked. Edit the member to link one.</Empty>
@@ -439,7 +443,7 @@ function MemberDetail({
             <>
               {activity.linear.error && <Alert>{activity.linear.error}</Alert>}
               {activity.linear.issues.length === 0 && !activity.linear.error ? (
-                <Empty>Nothing in progress.</Empty>
+                <Empty>Nothing in progress or done in the last 14 days.</Empty>
               ) : (
                 <div className="flex flex-col gap-4">
                   {byProject(activity.linear.issues).map((group) => (
@@ -488,7 +492,7 @@ function Section({
 }: {
   title: string
   source: string
-  count: number | null
+  count: React.ReactNode
   children: React.ReactNode
 }): React.JSX.Element {
   return (
@@ -517,6 +521,18 @@ function Empty({ children }: { children: React.ReactNode }): React.JSX.Element {
 
 type IssueProject = TeamLinearIssue['project']
 
+/** Done or deployed (Linear's `completed` type). Older snapshots only held in-progress issues. */
+function isDone(issue: TeamLinearIssue): boolean {
+  return issue.state.type === 'completed'
+}
+
+/** "3 in progress · 12 done", leaving out a zero half. */
+function issueCounts(issues: TeamLinearIssue[]): string {
+  const done = issues.filter(isDone).length
+  const open = issues.length - done
+  return [open && `${open} in progress`, done && `${done} done`].filter(Boolean).join(' · ')
+}
+
 /** Issues grouped by project, largest group first; issues with no project go last. */
 function byProject(
   issues: TeamLinearIssue[]
@@ -531,6 +547,7 @@ function byProject(
   return [...groups.values()].sort(
     (a, b) =>
       Number(!a.project) - Number(!b.project) ||
+      b.issues.filter((i) => !isDone(i)).length - a.issues.filter((i) => !isDone(i)).length ||
       b.issues.length - a.issues.length ||
       (a.project?.name ?? '').localeCompare(b.project?.name ?? '')
   )
@@ -543,6 +560,11 @@ function ProjectGroup({
   project: IssueProject
   issues: TeamLinearIssue[]
 }): React.JSX.Element {
+  const [showDone, setShowDone] = useState(false)
+  const open = issues.filter((i) => !isDone(i))
+  const done = issues
+    .filter(isDone)
+    .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))
   const url = project?.url
   const heading = (
     <>
@@ -553,7 +575,7 @@ function ProjectGroup({
       />
       <span className="truncate">{project?.name ?? 'No project'}</span>
       <span className="text-xs font-normal text-muted-foreground tabular-nums">
-        {issues.length}
+        {issueCounts(issues)}
       </span>
     </>
   )
@@ -578,9 +600,29 @@ function ProjectGroup({
         </div>
       )}
       <ul className="flex flex-col pl-6">
-        {issues.map((issue) => (
+        {open.map((issue) => (
           <IssueRow key={issue.id} issue={issue} />
         ))}
+        {done.length > 0 && (
+          <li>
+            <button
+              type="button"
+              onClick={() => setShowDone((v) => !v)}
+              aria-expanded={showDone}
+              className={cn(
+                'flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-muted-foreground outline-none hover:bg-muted/40 hover:text-foreground focus-visible:bg-muted/60',
+                open.length > 0 && 'border-t'
+              )}
+            >
+              <ChevronRight
+                className={cn('size-3.5 transition-transform', showDone && 'rotate-90')}
+                aria-hidden
+              />
+              {done.length} done in the last 14 days
+            </button>
+          </li>
+        )}
+        {showDone && done.map((issue) => <IssueRow key={issue.id} issue={issue} />)}
       </ul>
     </div>
   )
@@ -594,16 +636,26 @@ function IssueRow({ issue }: { issue: TeamLinearIssue }): React.JSX.Element {
         onClick={() => window.api.openExternal(issue.url)}
         className="flex w-full items-center gap-3 rounded-md border-t px-2 py-2 text-left text-sm outline-none first:border-t-0 hover:bg-muted/40 focus-visible:bg-muted/60"
       >
-        <span
-          className="size-2.5 shrink-0 rounded-full"
-          style={{ backgroundColor: issue.state.color }}
-          title={issue.state.name}
-          aria-label={issue.state.name}
-        />
+        {isDone(issue) ? (
+          <CircleCheck
+            className="size-3.5 shrink-0"
+            style={{ color: issue.state.color }}
+            aria-label={issue.state.name}
+          />
+        ) : (
+          <span
+            className="size-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: issue.state.color }}
+            title={issue.state.name}
+            aria-label={issue.state.name}
+          />
+        )}
         <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground">
           {issue.identifier}
         </span>
-        <span className="min-w-0 flex-1 truncate">{issue.title}</span>
+        <span className={cn('min-w-0 flex-1 truncate', isDone(issue) && 'text-muted-foreground')}>
+          {issue.title}
+        </span>
         {issue.team && (
           <span className="flex shrink-0 items-center gap-1 text-xs" title={issue.team.name}>
             <TeamBadge team={issue.team} />
@@ -611,7 +663,16 @@ function IssueRow({ issue }: { issue: TeamLinearIssue }): React.JSX.Element {
           </span>
         )}
         <span className="w-16 shrink-0 text-right text-xs">
-          <PriorityLabel priority={issue.priority} />
+          {isDone(issue) ? (
+            <span
+              className="text-muted-foreground"
+              title={`${issue.state.name}${issue.completedAt ? ` ${new Date(issue.completedAt).toLocaleString()}` : ''}`}
+            >
+              {issue.completedAt ? relativeTime(issue.completedAt) : issue.state.name}
+            </span>
+          ) : (
+            <PriorityLabel priority={issue.priority} />
+          )}
         </span>
       </button>
     </li>

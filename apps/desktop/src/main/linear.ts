@@ -421,25 +421,53 @@ export async function listLinearUsers(): Promise<TeamLinearUser[]> {
   )
 }
 
-/** Issues assigned to `userId` whose state is in progress (type `started`), newest update first. */
-export async function listAssigneeInProgress(userId: string): Promise<TeamLinearIssue[]> {
-  const data = await gql<{ issues: { nodes: TeamLinearIssue[] } }>(
-    await requireKey(),
-    `query AssigneeInProgress($id: ID!) {
-      issues(
-        first: 100
-        filter: { assignee: { id: { eq: $id } }, state: { type: { eq: "started" } } }
-        orderBy: updatedAt
-      ) {
-        nodes {
-          id identifier title url priority updatedAt
-          state { name color }
-          team { ${TEAM} }
-          project { id name url icon color }
+/** Completed states that aren't finished work, left out of a member's done issues. */
+const NOT_WORK_STATES = new Set(['not an issue'])
+
+/**
+ * Issues assigned to `userId` that are in progress (state type `started`), plus those completed
+ * (type `completed`, e.g. Done or Deployed) in the last `completedDays` days. Newest update first.
+ */
+export async function listAssigneeIssues(
+  userId: string,
+  completedDays: number
+): Promise<TeamLinearIssue[]> {
+  const key = await requireKey()
+  const nodes: TeamLinearIssue[] = []
+  let after: string | null = null
+  // A few pages at most, so a very busy person can't hang the refresh.
+  for (let page = 0; page < 5; page++) {
+    const data: {
+      issues: { pageInfo: { hasNextPage: boolean; endCursor: string }; nodes: TeamLinearIssue[] }
+    } = await gql(
+      key,
+      `query AssigneeIssues($id: ID!, $since: DateTimeOrDuration!, $after: String) {
+        issues(
+          first: 100
+          after: $after
+          orderBy: updatedAt
+          filter: {
+            assignee: { id: { eq: $id } }
+            or: [
+              { state: { type: { eq: "started" } } }
+              { state: { type: { eq: "completed" } }, completedAt: { gte: $since } }
+            ]
+          }
+        ) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id identifier title url priority updatedAt completedAt
+            state { name color type }
+            team { ${TEAM} }
+            project { id name url icon color }
+          }
         }
-      }
-    }`,
-    { id: requireId(userId) }
-  )
-  return data.issues.nodes
+      }`,
+      { id: requireId(userId), since: `-P${completedDays}D`, after }
+    )
+    nodes.push(...data.issues.nodes)
+    if (!data.issues.pageInfo.hasNextPage) break
+    after = data.issues.pageInfo.endCursor
+  }
+  return nodes.filter((n) => !NOT_WORK_STATES.has(n.state.name.trim().toLowerCase()))
 }

@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { readFile, rm } from 'fs/promises'
 import { join } from 'path'
 import { getGitHubUser, isGitHubLogin, listMergedToMain } from './github'
-import { listAssigneeInProgress } from './linear'
+import { listAssigneeIssues } from './linear'
 import { scanWorkspace } from './workspace'
 import { queueFileTask, writeJsonAtomic } from './json-file'
 import type {
@@ -21,7 +21,7 @@ import type {
  */
 const ROSTER_VERSION = 1
 const ACTIVITY_VERSION = 1
-/** How far back merged PRs are counted. */
+/** How far back merged PRs and completed issues are counted. */
 const MERGED_DAYS = 14
 
 export class TeamDataError extends Error {}
@@ -267,7 +267,7 @@ export async function refreshMemberActivity(
 
   const since = daysAgo(MERGED_DAYS)
   const [issues, merged] = await Promise.allSettled([
-    member.linear ? listAssigneeInProgress(member.linear.id) : Promise.resolve([]),
+    member.linear ? listAssigneeIssues(member.linear.id, MERGED_DAYS) : Promise.resolve([]),
     member.github ? mergedInLocalRepos(root, member.github.login, since) : Promise.resolve([])
   ])
 

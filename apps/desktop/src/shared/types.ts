@@ -443,7 +443,10 @@ export interface TeamLinearIssue {
   url: string
   priority: number
   updatedAt: string
-  state: { name: string; color: string }
+  /** When it was completed; null while in progress. Missing in older snapshots. */
+  completedAt?: string | null
+  /** `type` is `started` or `completed`; missing in older snapshots, which only held `started`. */
+  state: { name: string; color: string; type?: string }
   team: LinearTeam | null
   /** `url`, `icon` and `color` are missing in snapshots saved before projects were shown. */
   project: {
