@@ -6,6 +6,7 @@ import type {
   LinearInitiativeDetail,
   LinearProject,
   LinearProjectDetail,
+  LinearProjectIssue,
   LinearInitiativeStatus,
   LinearStatus,
   LinearTeam
@@ -341,31 +342,95 @@ function byProjectStatus(a: LinearProject, b: LinearProject): number {
   return rank(a) - rank(b) || a.name.localeCompare(b.name)
 }
 
-export async function getLinearProject(id: unknown): Promise<LinearProjectDetail> {
-  const data = await gql<{
-    project: LinearProject & {
-      content: string | null
-      teams: { nodes: LinearTeam[] }
-      initiatives: { nodes: { id: string; name: string }[] }
-      projectMilestones: {
-        nodes: {
-          id: string
-          name: string
-          targetDate: string | null
-          progress: number
-          sortOrder: number
-        }[]
+const PROJECT_ISSUES = /* GraphQL */ `
+  query ProjectIssues($id: String!, $after: String) {
+    project(id: $id) {
+      issues(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id identifier title url priority updatedAt
+          state { name type color position }
+          assignee { ${USER} }
+          team { ${TEAM} }
+        }
       }
-      lastUpdate: {
-        body: string
-        health: LinearProjectDetail['health']
-        createdAt: string
-        user: { name: string } | null
-      } | null
     }
-  }>(
-    await requireKey(),
-    `query Project($id: String!) {
+  }
+`
+
+/** At most this many pages of 100 issues, so a huge project can't hang the page. */
+const ISSUE_PAGES = 5
+
+/** The project's issues, sorted for display, in a query of its own to stay under Linear's complexity limit. */
+async function listProjectIssues(
+  key: string,
+  id: string
+): Promise<{ issues: LinearProjectIssue[]; truncated: boolean }> {
+  const issues: LinearProjectIssue[] = []
+  let after: string | null = null
+  let truncated = false
+  for (let page = 0; page < ISSUE_PAGES; page++) {
+    const data: {
+      project: {
+        issues: {
+          pageInfo: { hasNextPage: boolean; endCursor: string }
+          nodes: LinearProjectIssue[]
+        }
+      }
+    } = await gql(key, PROJECT_ISSUES, { id, after })
+    issues.push(...data.project.issues.nodes)
+    if (!data.project.issues.pageInfo.hasNextPage) break
+    if (page === ISSUE_PAGES - 1) truncated = true
+    after = data.project.issues.pageInfo.endCursor
+  }
+  return { issues: issues.sort(byIssueState), truncated }
+}
+
+/** In progress first, then todo, backlog, triage, done, canceled. */
+const ISSUE_STATE_ORDER = ['started', 'unstarted', 'backlog', 'triage', 'completed', 'canceled']
+function byIssueState(a: LinearProjectIssue, b: LinearProjectIssue): number {
+  const rank = (i: LinearProjectIssue): number => {
+    const r = ISSUE_STATE_ORDER.indexOf(i.state.type)
+    return r === -1 ? ISSUE_STATE_ORDER.length : r
+  }
+  // 1 urgent … 4 low, then 0 (no priority) last.
+  const prio = (i: LinearProjectIssue): number => (i.priority === 0 ? 5 : i.priority)
+  return (
+    rank(a) - rank(b) ||
+    a.state.position - b.state.position ||
+    prio(a) - prio(b) ||
+    b.updatedAt.localeCompare(a.updatedAt)
+  )
+}
+
+export async function getLinearProject(id: unknown): Promise<LinearProjectDetail> {
+  const key = await requireKey()
+  const projectId = requireId(id)
+  const [data, { issues, truncated }] = await Promise.all([
+    gql<{
+      project: LinearProject & {
+        content: string | null
+        teams: { nodes: LinearTeam[] }
+        initiatives: { nodes: { id: string; name: string }[] }
+        projectMilestones: {
+          nodes: {
+            id: string
+            name: string
+            targetDate: string | null
+            progress: number
+            sortOrder: number
+          }[]
+        }
+        lastUpdate: {
+          body: string
+          health: LinearProjectDetail['health']
+          createdAt: string
+          user: { name: string } | null
+        } | null
+      }
+    }>(
+      key,
+      `query Project($id: String!) {
       project(id: $id) {
         ${PROJECT_FIELDS}
         content
@@ -375,8 +440,10 @@ export async function getLinearProject(id: unknown): Promise<LinearProjectDetail
         lastUpdate { body health createdAt user { name } }
       }
     }`,
-    { id: requireId(id) }
-  )
+      { id: projectId }
+    ),
+    listProjectIssues(key, projectId)
+  ])
   const p = data.project
   return {
     ...p,
@@ -392,6 +459,8 @@ export async function getLinearProject(id: unknown): Promise<LinearProjectDetail
           createdAt: p.lastUpdate.createdAt,
           author: p.lastUpdate.user?.name ?? null
         }
-      : null
+      : null,
+    issues,
+    issuesTruncated: truncated
   }
 }

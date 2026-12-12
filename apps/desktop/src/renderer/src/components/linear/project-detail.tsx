@@ -19,12 +19,20 @@ import {
   SectionTitle,
   type Crumb
 } from '@/components/linear/detail-shell'
+import { GroupedIssueList } from '@/components/linear/issue-list'
 import { relativeTime } from '@/lib/time'
 
 const fetchProject = (id: string): ReturnType<typeof window.api.getLinearProject> =>
   window.api.getLinearProject(id)
 
-/** One project: its full description, milestones and latest update. */
+/** "12 / 30 done": completed issues out of those not canceled. */
+function issueCount(issues: { state: { type: string } }[]): string {
+  const live = issues.filter((i) => i.state.type !== 'canceled')
+  const done = live.filter((i) => i.state.type === 'completed').length
+  return `${done} / ${live.length} done`
+}
+
+/** One project: its full description, milestones, issues and latest update. */
 export function ProjectDetail({
   id,
   name,
@@ -84,6 +92,12 @@ export function ProjectDetail({
               </Property>
               <Property label="Progress">
                 <Progress value={data.progress} />
+              </Property>
+              <Property label="Issues">
+                <span className="tabular-nums">
+                  {issueCount(data.issues)}
+                  {data.issuesTruncated && '+'}
+                </span>
               </Property>
               <Property label="Start">{formatTarget(data.startDate)}</Property>
               <Property label="Target">{formatTarget(data.targetDate)}</Property>
@@ -148,6 +162,19 @@ export function ProjectDetail({
               </ul>
             </section>
           )}
+
+          <section className="flex flex-col gap-2">
+            <SectionTitle>
+              Issues · {data.issues.length}
+              {data.issuesTruncated && '+'}
+            </SectionTitle>
+            <GroupedIssueList issues={data.issues} />
+            {data.issuesTruncated && (
+              <p className="text-sm text-muted-foreground">
+                Showing the first 500 issues — open the project in Linear to see all.
+              </p>
+            )}
+          </section>
 
           {data.lastUpdate && (
             <section className="flex flex-col gap-2">
