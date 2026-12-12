@@ -466,6 +466,11 @@ export interface TeamLinearIssue {
   } | null
 }
 
+/** A project the member leads or is a member of. */
+export type TeamMemberProject = NonNullable<TeamLinearIssue['project']> & {
+  role: 'lead' | 'member'
+}
+
 export interface TeamIssueInitiative {
   id: string
   name: string
@@ -488,9 +493,9 @@ export interface TeamMergedPr {
 /** `data/team/<memberId>.json`: the last fetched activity for one member. */
 /**
  * Bump when a refresh starts saving new fields, so older snapshots are refreshed on select even
- * when they're recent. 2: project status, progress and initiative.
+ * when they're recent. 2: project status, progress and initiative. 3: the member's projects.
  */
-export const TEAM_ACTIVITY_FIELDS = 2
+export const TEAM_ACTIVITY_FIELDS = 3
 
 export interface TeamMemberActivity {
   version: number
@@ -498,7 +503,13 @@ export interface TeamMemberActivity {
   fields?: number
   memberId: string
   refreshedAt: string
-  linear: { fetchedAt: string; error: string | null; issues: TeamLinearIssue[] }
+  linear: {
+    fetchedAt: string
+    error: string | null
+    issues: TeamLinearIssue[]
+    /** Projects they lead or are a member of, shown even with no issues. Missing before fields 3. */
+    projects?: TeamMemberProject[]
+  }
   github: { fetchedAt: string; error: string | null; since: string; merged: TeamMergedPr[] }
 }
 

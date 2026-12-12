@@ -25,6 +25,7 @@ import type {
   TeamLinearIssue,
   TeamMember,
   TeamMemberActivity,
+  TeamMemberProject,
   TeamMergedPr
 } from '../../../shared/types'
 import { TEAM_ACTIVITY_FIELDS } from '../../../shared/types'
@@ -447,15 +448,19 @@ function MemberDetail({
           ) : (
             <>
               {activity.linear.error && <Alert>{activity.linear.error}</Alert>}
-              {activity.linear.issues.length === 0 && !activity.linear.error ? (
+              {activity.linear.issues.length === 0 &&
+              !activity.linear.projects?.length &&
+              !activity.linear.error ? (
                 <Empty>
                   Nothing in progress or done in the last 14 days in Luca Tech initiatives.
                 </Empty>
               ) : (
                 <div className="flex flex-col gap-6">
-                  {byInitiative(activity.linear.issues).map((group) => (
-                    <InitiativeGroup key={group.initiative?.id ?? 'none'} {...group} />
-                  ))}
+                  {groupWork(activity.linear.issues, activity.linear.projects ?? []).map(
+                    (group) => (
+                      <InitiativeGroup key={group.initiative?.id ?? 'none'} {...group} />
+                    )
+                  )}
                 </div>
               )}
             </>
@@ -540,59 +545,69 @@ function issueCounts(issues: TeamLinearIssue[]): string {
   return [open && `${open} in progress`, done && `${done} done`].filter(Boolean).join(' · ')
 }
 
-/** Issues grouped by project, largest group first; issues with no project go last. */
-function byProject(
+type ProjectWork = {
+  project: IssueProject
+  /** Set when the member leads or is a member of the project. */
+  role: TeamMemberProject['role'] | null
   issues: TeamLinearIssue[]
-): { project: IssueProject; issues: TeamLinearIssue[] }[] {
-  const groups = new Map<string, { project: IssueProject; issues: TeamLinearIssue[] }>()
+}
+type InitiativeWork = { initiative: TeamIssueInitiative | null; projects: ProjectWork[] }
+
+const openCount = (issues: TeamLinearIssue[]): number => issues.filter((i) => !isDone(i)).length
+const allIssues = (g: InitiativeWork): TeamLinearIssue[] => g.projects.flatMap((p) => p.issues)
+
+/**
+ * JTBD → project → issues. Projects come from the issues and from the projects the member leads
+ * or belongs to, so a project with no issues still shows. Most in progress first; projects
+ * outside any initiative go last.
+ */
+function groupWork(
+  issues: TeamLinearIssue[],
+  memberProjects: TeamMemberProject[]
+): InitiativeWork[] {
+  const projects = new Map<string, ProjectWork>()
+  // The member's projects first: their data is the freshest for the project itself.
+  for (const { role, ...project } of memberProjects) {
+    projects.set(project.id, { project, role, issues: [] })
+  }
   for (const issue of issues) {
     const key = issue.project?.id ?? ''
-    const group = groups.get(key) ?? { project: issue.project, issues: [] }
-    group.issues.push(issue)
-    groups.set(key, group)
+    const work = projects.get(key) ?? { project: issue.project, role: null, issues: [] }
+    work.issues.push(issue)
+    projects.set(key, work)
   }
-  return [...groups.values()].sort(
-    (a, b) =>
-      Number(!a.project) - Number(!b.project) ||
-      b.issues.filter((i) => !isDone(i)).length - a.issues.filter((i) => !isDone(i)).length ||
-      b.issues.length - a.issues.length ||
-      (a.project?.name ?? '').localeCompare(b.project?.name ?? '')
-  )
-}
 
-/** Issues grouped by initiative (JTBD), most in progress first; projects outside any go last. */
-function byInitiative(
-  issues: TeamLinearIssue[]
-): { initiative: TeamIssueInitiative | null; issues: TeamLinearIssue[] }[] {
-  const groups = new Map<
-    string,
-    { initiative: TeamIssueInitiative | null; issues: TeamLinearIssue[] }
-  >()
-  for (const issue of issues) {
-    const initiative = issue.project?.initiative ?? null
+  const initiatives = new Map<string, InitiativeWork>()
+  for (const work of projects.values()) {
+    const initiative = work.project?.initiative ?? null
     const key = initiative?.id ?? ''
-    const group = groups.get(key) ?? { initiative, issues: [] }
-    group.issues.push(issue)
-    groups.set(key, group)
+    const group = initiatives.get(key) ?? { initiative, projects: [] }
+    group.projects.push(work)
+    initiatives.set(key, group)
   }
-  const open = (g: { issues: TeamLinearIssue[] }): number =>
-    g.issues.filter((i) => !isDone(i)).length
-  return [...groups.values()].sort(
+
+  for (const group of initiatives.values()) {
+    group.projects.sort(
+      (a, b) =>
+        Number(!a.project) - Number(!b.project) ||
+        openCount(b.issues) - openCount(a.issues) ||
+        b.issues.length - a.issues.length ||
+        Number(b.role === 'lead') - Number(a.role === 'lead') ||
+        (a.project?.name ?? '').localeCompare(b.project?.name ?? '')
+    )
+  }
+  return [...initiatives.values()].sort(
     (a, b) =>
       Number(!a.initiative) - Number(!b.initiative) ||
-      open(b) - open(a) ||
-      b.issues.length - a.issues.length ||
+      openCount(allIssues(b)) - openCount(allIssues(a)) ||
+      allIssues(b).length - allIssues(a).length ||
+      b.projects.length - a.projects.length ||
       (a.initiative?.name ?? '').localeCompare(b.initiative?.name ?? '')
   )
 }
 
-function InitiativeGroup({
-  initiative,
-  issues
-}: {
-  initiative: TeamIssueInitiative | null
-  issues: TeamLinearIssue[]
-}): React.JSX.Element {
+function InitiativeGroup({ initiative, projects }: InitiativeWork): React.JSX.Element {
+  const issues = projects.flatMap((p) => p.issues)
   const heading = (
     <>
       <Rocket
@@ -622,8 +637,8 @@ function InitiativeGroup({
         <div className={cn(headingClass, 'text-muted-foreground')}>{heading}</div>
       )}
       <div className="ml-4 flex flex-col gap-3 border-l pl-2">
-        {byProject(issues).map((group) => (
-          <ProjectGroup key={group.project?.id ?? 'none'} {...group} />
+        {projects.map((work) => (
+          <ProjectGroup key={work.project?.id ?? 'none'} {...work} />
         ))}
       </div>
     </div>
@@ -641,13 +656,7 @@ function projectStatus(project: IssueProject): string | null {
 }
 
 /** A project's heading; collapsed by default, opened to see its issues. */
-function ProjectGroup({
-  project,
-  issues
-}: {
-  project: IssueProject
-  issues: TeamLinearIssue[]
-}): React.JSX.Element {
+function ProjectGroup({ project, role, issues }: ProjectWork): React.JSX.Element {
   const [expanded, setExpanded] = useState(false)
   // In progress first, then done, newest first.
   const sorted = [
@@ -663,8 +672,9 @@ function ProjectGroup({
       <div className="group flex items-center rounded-md hover:bg-muted/40">
         <button
           type="button"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
+          // Not disabled when empty: a disabled button gets no hover, so the status tooltip would go.
+          onClick={() => issues.length && setExpanded((v) => !v)}
+          aria-expanded={issues.length ? expanded : undefined}
           className={cn(
             'flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium outline-none focus-visible:bg-muted/60',
             !project && 'text-muted-foreground'
@@ -673,7 +683,8 @@ function ProjectGroup({
           <ChevronRight
             className={cn(
               'size-3.5 shrink-0 text-muted-foreground transition-transform',
-              expanded && 'rotate-90'
+              expanded && 'rotate-90',
+              !issues.length && 'invisible'
             )}
             aria-hidden
           />
@@ -686,8 +697,13 @@ function ProjectGroup({
             />
           </span>
           <span className="truncate">{project?.name ?? 'No project'}</span>
+          {role === 'lead' && (
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground uppercase">
+              Lead
+            </span>
+          )}
           <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
-            {issueCounts(issues)}
+            {issues.length ? issueCounts(issues) : 'No issues'}
           </span>
         </button>
         {url && (
@@ -703,7 +719,7 @@ function ProjectGroup({
           </Button>
         )}
       </div>
-      {expanded && (
+      {expanded && issues.length > 0 && (
         <ul className="flex flex-col pl-6">
           {sorted.map((issue) => (
             <IssueRow key={issue.id} issue={issue} />

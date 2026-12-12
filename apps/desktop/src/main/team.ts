@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto'
 import { readFile, rm } from 'fs/promises'
 import { join } from 'path'
 import { getGitHubUser, isGitHubLogin, listMergedToMain } from './github'
-import { listAssigneeIssues } from './linear'
+import { listAssigneeIssues, listMemberProjects } from './linear'
 import { scanWorkspace } from './workspace'
 import { queueFileTask, writeJsonAtomic } from './json-file'
 import { TEAM_ACTIVITY_FIELDS } from '../shared/types'
@@ -11,7 +11,9 @@ import type {
   TeamLinearUser,
   TeamMember,
   TeamMemberActivity,
+  TeamLinearIssue,
   TeamMemberInput,
+  TeamMemberProject,
   TeamMergedPr,
   TeamRoster
 } from '../shared/types'
@@ -268,7 +270,12 @@ export async function refreshMemberActivity(
 
   const since = daysAgo(MERGED_DAYS)
   const [issues, merged] = await Promise.allSettled([
-    member.linear ? listAssigneeIssues(member.linear.id, MERGED_DAYS) : Promise.resolve([]),
+    member.linear
+      ? Promise.all([
+          listAssigneeIssues(member.linear.id, MERGED_DAYS),
+          listMemberProjects(member.linear.id)
+        ])
+      : Promise.resolve<[TeamLinearIssue[], TeamMemberProject[]]>([[], []]),
     member.github ? mergedInLocalRepos(root, member.github.login, since) : Promise.resolve([])
   ])
 
@@ -287,11 +294,12 @@ export async function refreshMemberActivity(
       refreshedAt: now,
       linear:
         issues.status === 'fulfilled'
-          ? { fetchedAt: now, error: null, issues: issues.value }
+          ? { fetchedAt: now, error: null, issues: issues.value[0], projects: issues.value[1] }
           : {
               fetchedAt: previous?.linear.fetchedAt ?? now,
               error: linearError(issues.reason),
-              issues: previous?.linear.issues ?? []
+              issues: previous?.linear.issues ?? [],
+              projects: previous?.linear.projects ?? []
             },
       github:
         merged.status === 'fulfilled'
