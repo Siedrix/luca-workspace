@@ -432,6 +432,11 @@ export interface AppApi {
    */
   moveToBranch: (input: MoveToBranchInput) => Promise<Session>
   /**
+   * A branch name for moving the session, chosen by Haiku from its title and plan (e.g.
+   * `feat/builder-branch-gate`) and free in the repo. Null when Haiku couldn't name it.
+   */
+  suggestBranchName: (sessionId: string) => Promise<string | null>
+  /**
    * Checks out a moved session's branch in its repo checkout, so its builder can run. Refused
    * when the checkout is dirty, another moved session's builder runs in the repo, or the branch
    * is gone.

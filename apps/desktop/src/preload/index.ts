@@ -22,6 +22,7 @@ const api: AppApi = {
   setSessionArchived: (id, archived) => ipcRenderer.invoke('sessions:set-archived', id, archived),
   startBuild: (input) => ipcRenderer.invoke('sessions:start-build', input),
   moveToBranch: (input) => ipcRenderer.invoke('sessions:move-to-branch', input),
+  suggestBranchName: (sessionId) => ipcRenderer.invoke('sessions:suggest-branch', sessionId),
   checkoutSessionBranch: (sessionId) => ipcRenderer.invoke('sessions:checkout-branch', sessionId),
   branchStatus: (sessionId, fetch) =>
     ipcRenderer.invoke('sessions:branch-status', sessionId, fetch),
