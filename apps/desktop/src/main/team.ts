@@ -5,6 +5,7 @@ import { getGitHubUser, isGitHubLogin, listMergedToMain } from './github'
 import { listAssigneeIssues } from './linear'
 import { scanWorkspace } from './workspace'
 import { queueFileTask, writeJsonAtomic } from './json-file'
+import { TEAM_ACTIVITY_FIELDS } from '../shared/types'
 import type {
   GitHubUser,
   TeamLinearUser,
@@ -281,6 +282,7 @@ export async function refreshMemberActivity(
     const now = new Date().toISOString()
     const next: TeamMemberActivity = {
       version: ACTIVITY_VERSION,
+      fields: TEAM_ACTIVITY_FIELDS,
       memberId,
       refreshedAt: now,
       linear:

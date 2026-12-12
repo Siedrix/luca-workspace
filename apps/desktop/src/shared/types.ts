@@ -486,8 +486,16 @@ export interface TeamMergedPr {
 }
 
 /** `data/team/<memberId>.json`: the last fetched activity for one member. */
+/**
+ * Bump when a refresh starts saving new fields, so older snapshots are refreshed on select even
+ * when they're recent. 2: project status, progress and initiative.
+ */
+export const TEAM_ACTIVITY_FIELDS = 2
+
 export interface TeamMemberActivity {
   version: number
+  /** Which fields the snapshot was saved with (TEAM_ACTIVITY_FIELDS); missing means 1. */
+  fields?: number
   memberId: string
   refreshedAt: string
   linear: { fetchedAt: string; error: string | null; issues: TeamLinearIssue[] }

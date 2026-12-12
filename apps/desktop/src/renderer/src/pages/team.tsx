@@ -27,6 +27,7 @@ import type {
   TeamMemberActivity,
   TeamMergedPr
 } from '../../../shared/types'
+import { TEAM_ACTIVITY_FIELDS } from '../../../shared/types'
 
 const MEMBER_KEY = 'team.member'
 /** A snapshot older than this is refreshed when its member is selected. */
@@ -123,7 +124,9 @@ export function Team(): React.JSX.Element {
     const age = selectedActivity
       ? Date.now() - new Date(selectedActivity.refreshedAt).getTime()
       : Infinity
-    if (age > STALE_MS) void refresh(selectedKey)
+    // Saved by an older version of the app: refresh to get the newer fields, however recent.
+    const outdated = !!selectedActivity && (selectedActivity.fields ?? 1) < TEAM_ACTIVITY_FIELDS
+    if (age > STALE_MS || outdated) void refresh(selectedKey)
     // Only when the selection changes or its snapshot first arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedKey, activityLoaded, refresh])
