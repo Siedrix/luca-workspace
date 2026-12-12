@@ -236,6 +236,10 @@ export async function refreshMemberActivity(
 
   const file = activityPath(root, memberId)
   return queueFileTask(file, async () => {
+    // The member may have been removed while fetching; don't bring their file back.
+    if (!(await listTeam(root)).members.some((m) => m.id === memberId)) {
+      throw new Error('That team member no longer exists.')
+    }
     const previous = await readMemberActivity(root, memberId)
     const now = new Date().toISOString()
     const next: TeamMemberActivity = {

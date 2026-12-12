@@ -8,6 +8,7 @@ import { Linear } from '@/pages/linear'
 import { Repos } from '@/pages/repos'
 import { Sessions, type CodingHandoff } from '@/pages/sessions'
 import { Settings } from '@/pages/settings'
+import { Team } from '@/pages/team'
 import type { AgentKind, AppSettings } from '../../shared/types'
 
 type View = Section | 'settings'
@@ -36,7 +37,11 @@ function rememberSection(section: Section): void {
 function initialSection(): Section {
   try {
     const saved = localStorage.getItem(SECTION_KEY)
-    return saved === 'research' || saved === 'repos' || saved === 'docs' || saved === 'linear'
+    return saved === 'research' ||
+      saved === 'repos' ||
+      saved === 'docs' ||
+      saved === 'linear' ||
+      saved === 'team'
       ? saved
       : 'sessions'
   } catch {
@@ -151,6 +156,8 @@ function App(): React.JSX.Element | null {
         />
       ) : section === 'linear' ? (
         <Linear />
+      ) : section === 'team' ? (
+        <Team key={settings.workspacePath} />
       ) : section === 'docs' ? (
         <Docs key={settings.workspacePath} />
       ) : (
